@@ -30,6 +30,21 @@ async function guide(page) {
   await fits(page);
 }
 
+async function comparison(page) {
+  await page.goto(url("bench/results/2026-12-23/chr20/index.html"));
+  assert.match(await page.title(), /Perbase on HG00157 chromosome 20/);
+  const report = page.locator(".report-table");
+  assert(await report.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  const names = await report.locator("th").allTextContents();
+  assert.equal(names.length, 7);
+  assert.equal(await report.locator("tbody tr").count(), 4);
+  for (const row of await report.locator("tbody tr").all()) {
+    const labels = await row.locator("[data-engine]").evaluateAll(cells => cells.map(c => c.dataset.engine));
+    assert.deepEqual(labels, names.slice(1));
+  }
+  await fits(page);
+}
+
 async function tables(page) {
   await page.goto(url("bench/results/index.html"));
   const suites = await page.locator("#bench-data").evaluate(n =>
@@ -143,6 +158,7 @@ async function main() {
       page.on("pageerror", error => errors.push(error.message));
       page.on("requestfailed", req => errors.push(req.url()));
       await guide(page);
+      await comparison(page);
       await tables(page);
       assert.deepEqual(errors, []);
       console.log("Offline documentation and benchmarks passed at", width, "px");

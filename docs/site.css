@@ -29,7 +29,6 @@ aside {
 }
 .brand { display: flex; align-items: center; gap: 9px; padding: 17px 10px; color: var(--ink);
   font-size: 20px; font-weight: 750; letter-spacing: -.8px; text-decoration: none; }
-.brand svg { color: var(--accent); }
 nav { margin-top: 20px; font-size: 14px; }
 nav a { display: block; color: var(--ink); text-decoration: none; padding: 6px 12px; border-radius: 6px; }
 nav a:hover, #results a:hover { background: var(--rule); text-decoration: none; }
@@ -59,7 +58,7 @@ kbd { font: 12px/1.5 var(--mono); border: 1px solid var(--rule); background: var
   font-size: 13px; font-weight: 400; text-overflow: ellipsis; }
 main { max-width: calc(810px + 2 * var(--gutter)); padding: 40px var(--gutter) 100px; overflow-wrap: anywhere; }
 h1, h2, h3 { line-height: 1.25; letter-spacing: -.035em; font-weight: 680; }
-h1 { font-size: clamp(32px, 3vw, 44px); }
+h1 { font-size: clamp(32px, 3vw, 44px); text-wrap: balance; }
 h1 + p { font-size: 18px; color: var(--muted); margin: .8rem 0 1.65rem; }
 main h2 { margin: 2.3rem 0 1rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); font-size: 25px; }
 h3 { font-size: 18px; }
@@ -134,6 +133,16 @@ body[data-page^="bench/results/"] main { max-width: calc(1040px + 2 * var(--gutt
 .report-table td[style*="right"] { min-width: 0; white-space: nowrap; }
 .report-table tr:last-child td { border: 0; }
 .report-table tbody tr:hover { background: var(--panel); }
+.report-table:has(.comparison) { container-type: inline-size; max-height: none; }
+@container (max-width: 680px) {
+  .report-table .comparison, .comparison tbody, .comparison tr { display: block; }
+  .comparison thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .report-table .comparison td { display: flex; justify-content: space-between; align-items: baseline;
+    border: 0; padding: 3px 12px; font-size: 14px; }
+  .report-table .comparison td:first-child { background: var(--panel); padding-block: 9px; margin-bottom: 5px; }
+  .comparison td[data-engine]::before { content: attr(data-engine); color: var(--muted); }
+  .comparison tr { padding-bottom: 6px; }
+}
 .report-table .timings :is(th, td):first-child {
   left: 0; width: var(--command-width); min-width: var(--command-width); max-width: var(--command-width);
 }

@@ -82,20 +82,33 @@ def slug(value):
 def markdown(path, linked):
     tokens = MD.parse((ROOT / path).read_text())
     report = path.startswith("bench/results/")
-    columns = None
+    title = PAGES.get(path)
+    columns = labels = None
     for i, token in enumerate(tokens):
         if report:
             if token.type == "table_open":
                 table = token
-                columns = []
+                columns, labels = [], None
             elif token.type == "inline" and columns is not None:
                 columns.append(token.content)
             elif token.type == "thead_close":
                 if columns[:2] == ["Command", "Threads"]:
                     table.attrSet("class", "timings")
+                elif columns[:2] == ["Workload", "Blood"]:
+                    table.attrSet("class", "comparison")
+                    labels = columns
                 columns = None
+            elif token.type == "tr_open" and labels:
+                column = 0
+            elif token.type == "td_open" and labels:
+                if column:
+                    token.attrSet("data-engine", labels[column])
+                column += 1
         if token.type == "heading_open":
-            token.attrSet("id", slug(tokens[i + 1].content))
+            heading = tokens[i + 1].content
+            token.attrSet("id", slug(heading))
+            if not title and token.tag == "h1":
+                title = heading.replace("`", "")
         for child in token.children or ():
             if child.type != "link_open":
                 continue
@@ -118,7 +131,7 @@ def markdown(path, linked):
     if report:
         # Keep headers visible while scrolling across the larger comparison tables.
         html = html.replace("<table", '<div class="report-table"><table').replace("</table>", "</table></div>")
-    return html
+    return title or path, html
 
 
 def page(name, title, body, current, count):
@@ -130,6 +143,8 @@ def page(name, title, body, current, count):
             nav.append(f'<h2>{group}</h2>')
         active = ' aria-current="page"' if current == path else ""
         nav.append(f'<a href="{prefix}{output_name(path)}"{active}>{esc(label)}</a>')
+        if label == "Bench results":
+            nav.append('<a href="https://github.com/sstadick/bloodverse">GitHub ↗</a>')
         if label == "Overview":
             active = ' aria-current="page"' if current == "api" else ""
             nav.append(f'<a href="{prefix}api.html"{active}>API reference <small>{count}</small></a>')
@@ -141,6 +156,7 @@ def page(name, title, body, current, count):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)} · Bloodverse</title>
+<link rel="icon" type="image/svg+xml" href="{prefix}icon.svg">
 <link rel="stylesheet" href="{prefix}site.css">
 <script defer src="{prefix}index.js"></script>
 <script defer src="{prefix}site.js"></script>
@@ -148,17 +164,16 @@ def page(name, title, body, current, count):
 <body data-root="{prefix}" data-page="{esc(current)}">
 <a class="skip" href="#content">Skip to content</a>
 <aside>
-<a class="brand" href="{prefix}index.html"><svg width="28" height="30" viewBox="0 0 28 30" aria-hidden="true">
-<path fill="currentColor" d="M14 1 4 13a12 12 0 1 0 20 0Z"/><path fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m9 15 5 5 5-5"/></svg>Bloodverse</a>
+<a class="brand" href="{prefix}index.html"><img src="{prefix}icon.svg" width="28" height="30" alt="">Bloodverse</a>
 <button id="menu" aria-expanded="false" aria-controls="nav">Menu</button>
-<nav id="nav">{''.join(nav)}<a href="https://github.com/sstadick/bloodverse">GitHub ↗</a></nav>
+<nav id="nav">{''.join(nav)}</nav>
 <footer>Blood 0.0.19 · MIT</footer>
 </aside>
 <div class="pane">
 <header>
 <div class="search">
 <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m16 16 6 6"/></svg>
-<input id="query" type="search" aria-label="Search API" placeholder="Search functions, types and docs" autocomplete="off" aria-controls="results">
+<input id="query" type="search" aria-label="Search API" placeholder="Search the API" autocomplete="off" aria-controls="results">
 <kbd>/</kbd><div id="results" hidden></div>
 </div>
 </header>
@@ -256,7 +271,8 @@ def main():
     keys = {r["key"] for r in entries}
     if len(keys) != len(entries):
         raise ValueError("duplicate public API name")
-    for asset in ("site.js", "site.css", "results.js"):
+    assets = {"site.js", "site.css", "results.js", "icon.svg"}
+    for asset in assets:
         shutil.copyfile(ROOT / "docs" / asset, OUT / asset)
     (OUT / "index.js").write_text("window.entries = " + json.dumps(entries) + ";\n")
     linked = set(PAGES)
@@ -272,7 +288,7 @@ def main():
             shutil.copyfile(ROOT / src, OUT / dest)
             continue
         if src.endswith(".md"):
-            body = markdown(src, linked)
+            title, body = markdown(src, linked)
             if src == "bench/results/README.md":
                 body = body.replace("<h2 ", interactive + "<h2 ", 1)
             if dest in reports:
@@ -281,11 +297,12 @@ def main():
             if PAGES.get(src) in LIBS:
                 body = f'<a class="guide" href="../../api.html#{PAGES[src]}">API reference ↗</a>' + body
         else:
+            title = src
             lines = (ROOT / src).read_text().splitlines()
             code = "\n".join(f'<span id="L{i}">{esc(line)}</span>' for i, line in enumerate(lines, 1))
             body = f'<h1 class="filename">{esc(src)}</h1><pre class="source"><code>{code}</code></pre>'
-        page(dest, PAGES.get(src, src), body, src, len(entries))
-    verify_links({output_name(src) for src in done} | {"api.html", "site.css", "site.js", "results.js", "index.js"})
+        page(dest, title, body, src, len(entries))
+    verify_links({output_name(src) for src in done} | assets | {"api.html", "index.js"})
     print(f"{len(entries)} declarations, {len(done)} linked guides and files in {OUT / 'index.html'}")
 
 
