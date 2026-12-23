@@ -45,8 +45,9 @@ make differential
 `make verify` includes `blood check` and `blood lint`, builds the programs,
 runs the library tests and README examples, checks public documentation
 and tests the CLI. The [CI workflow](../.github/workflows/ci.yml) additionally
-runs the Rust comparison, sanitizers, optimized benchmark checks and a
-documentation build that verifies local links, anchors and source lines.
+runs the Rust comparison, sanitizers, optimized benchmark checks and
+indexed BAM and CRAM queries. The separate documentation build verifies
+local links, anchors and source lines.
 `make san` uses guard pages, ASan and UBSan in separate runs. For a fresh
 native run, use `BLOOD_NO_VERDICT_CACHE=1 blood test --release`.
 
@@ -196,11 +197,11 @@ optional for the [separate entropy checks](../packages/cramcodecs/README.md).
 
 ## Publishing the site
 
-The [Bloodverse workflow](../.github/workflows/ci.yml) builds and checks
-the same files as `make docs-site`. After the tests pass on `main`, it
+The [documentation workflow](../.github/workflows/pages.yml) builds and checks
+the same files as `make docs-site`. After the link checks pass on `main`, it
 publishes only `target/docs/` to [GitHub Pages](https://sstadick.github.io/bloodverse/).
 Pull requests build the documentation without deploying it. To republish,
-run the workflow on `main` from [Actions](https://github.com/sstadick/bloodverse/actions/workflows/ci.yml).
+run the workflow on `main` from [Actions](https://github.com/sstadick/bloodverse/actions/workflows/pages.yml).
 Generated files stay out of Git.
 
 ## Optional browser checks

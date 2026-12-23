@@ -1,0 +1,11 @@
+name: Set up Blood
+description: Install the Blood compiler pinned for this workspace
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned Blood toolchain
+      shell: bash
+      run: |
+        curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/2d107f137191b2c89b36998034017627a48fbf34/tools/install/install.sh -o "$RUNNER_TEMP/install-blood.sh"
+        sh "$RUNNER_TEMP/install-blood.sh" --version 0.0.19
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
