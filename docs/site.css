@@ -220,7 +220,7 @@ footer span { margin-left: auto; }
   body[data-page="bins/README.md"] tr { padding-block: 10px; border-block: 1px solid var(--rule); }
   .quick pre { padding: 12px; }
   .hero p:last-child { font-size: 13px; }
-  #package-filter { flex: 1; min-width: 120px; }
+  #package-filter { flex: 1; min-width: min(18ch, 100%); }
 }
 
 /* The result viewer keeps the selected comparison visible on small screens. */

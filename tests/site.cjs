@@ -38,6 +38,12 @@ async function guide(page) {
   assert(await page.locator('main a[href="perbase/index.html"]').isVisible());
   await fits(page);
   await page.click(".brand");
+  await fits(page);
+  assert(await page.locator("#package-filter").evaluate(input => {
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.font = getComputedStyle(input).font;
+    return input.clientWidth >= ctx.measureText(input.placeholder).width + 16;
+  }), "Leave room for the search input's clear button");
   await page.fill("#package-filter", "No such package");
   assert.equal(await page.innerText("#package-count"), "0");
   await page.fill("#package-filter", "bstr");
@@ -46,6 +52,12 @@ async function guide(page) {
   await page.waitForURL("**/packages/bstr/index.html");
   assert.equal(await page.locator(".package-links a[download]").getAttribute("download"), "bstr.zip");
   await page.keyboard.press("/");
+  await page.keyboard.type("find");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await page.getAttribute("#query", "aria-activedescendant"), "result-1");
+  await page.fill("#query", "");
+  assert(await page.locator("#results").isHidden());
+  assert.equal(await page.getAttribute("#query", "aria-activedescendant"), null);
   await page.keyboard.type("parse_u64");
   assert.equal(await page.locator("#result-0 code").textContent(), "bstr.parse_u64");
   await page.keyboard.press("Enter");

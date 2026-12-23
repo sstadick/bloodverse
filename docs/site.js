@@ -20,8 +20,8 @@ function selectLink(index) {
 function update() {
   const q = search.value.toLowerCase().trim();
   results.replaceChildren();
-  results.hidden = !q;
-  if (!q) return;
+  if (!q) return hide();
+  results.hidden = false;
   const words = q.split(/\s+/);
   const rank = r => r.name.toLowerCase() === q || r.key.toLowerCase() === q ? 0
     : r.name.toLowerCase().startsWith(q) ? 1 : r.key.toLowerCase().includes(q) ? 2 : 3;
