@@ -1,0 +1,44 @@
+namespace faidx_example
+
+priv fn save(path: str, data: [u8], permissions: u32) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let out = io.Writer.atomic(path, permissions)?
+    out.write(data) catch { e => { out.abort(); fail e } }
+    out.close()?
+}
+
+// Validate the complete input before publishing either index.
+priv fn build(path: str) needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, fastx.Error, bgzf.Error } {
+    let fai = io.sidecar_mode(path, "$path.fai")?
+    let raw = io.Reader.open(path)?
+    let magic = raw.peek(2) catch { e => { raw.close_quiet(); fail e } }
+    let text = std.bytes.Bytes.new()
+    if bstr.equal(magic, b"\x1f\x8b") {
+        let file = bgzf.Reader.new(move raw)
+        file.start_index() catch { e => { file.close_quiet(); fail e } }
+        let r = fastx.Reader.new(move file)
+        r.index_with(mut text, { mut src, n => let _ = src.peek(n)? }) catch { e => { r.into_source().close_quiet(); fail e } }
+        let source = r.into_source()
+        defer source.close_quiet()
+        let gzi = source.take_index()?
+        let data = std.bytes.Bytes.new()
+        gzi.encode(mut data)
+        save("$path.gzi", data, io.sidecar_mode(path, "$path.gzi")?)?
+    } else {
+        let r = fastx.Reader.new(move raw)
+        defer r.close_quiet()
+        r.index(mut text)?
+    }
+    save("$path.fai", text, fai)?
+}
+
+priv fn index_file(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let error = try { build(path)?; return 0 } catch {
+        std.sys.IoError { kind, path: bad } => "$bad: $kind"
+        fastx.Error { record, message } => "record $record: $message"
+        bgzf.Error.Header | bgzf.Error.Size | bgzf.Error.Truncated | bgzf.Error.Corrupt |
+            bgzf.Error.Checksum | bgzf.Error.InvalidOffset => "invalid BGZF file"
+    }
+    std.sys.Stdio.eprintln(error)
+    1
+}

@@ -1,0 +1,160 @@
+namespace seqair
+
+/// Half-open range of BAM virtual offsets.
+@derive(Copy, Eq, Ord)
+pub struct Chunk { pub begin: u64, pub end: u64 }
+
+@derive(Copy, Eq, Ord)
+priv struct Bin {
+    priv number: u32
+    priv first: u64
+    priv stop: u64
+    priv loffset: u64
+}
+
+@derive(Copy)
+priv struct ReferenceBins {
+    priv first: u64
+    priv stop: u64
+    priv linear: u64
+    priv count: u64
+}
+
+/// Parsed BAI or CSI index. Storage is shared read-only between queries.
+pub struct Index {
+    priv csi: bool
+    priv min_shift: u64
+    priv depth: u64
+    priv refs: Vec<ReferenceBins>
+    priv bins: Vec<Bin>
+    priv chunks: Vec<Chunk>
+    priv offsets: Vec<u64>
+}
+
+/// Number of references covered by the index, including empty references.
+pub fn Index.len(index: Index) -> u64 { index.refs.len() }
+
+/// Whether a reference has any non-metadata bins. A false result rules
+/// out all hits without a seek. Requires id < len().
+pub fn Index.has_bins(index: Index, id: u64) -> bool {
+    index.refs[id].first != index.refs[id].stop
+}
+
+/// True for a CSI index, false for BAI.
+pub fn Index.is_csi(index: Index) -> bool { index.csi }
+
+@inline
+priv fn integer(data: [u8], mut at: u64) -> u64 fails { Error } {
+    if data.len() - at < 4 { fail Error.Index }
+    let n = std.bytes.load_i32_le(data, at)
+    if n < 0 { fail Error.Index }
+    at += 4
+    n.to_u64()
+}
+
+@inline
+priv fn offset(data: [u8], mut at: u64) -> u64 fails { Error } {
+    if data.len() - at < 8 { fail Error.Index }
+    at += 8
+    std.bytes.load_u64_le(data, at - 8)
+}
+
+@inline
+priv fn first_bin(level: u64) -> u64 { ((1u64 << (3 * level)) - 1) / 7 }
+
+/// Read the uncompressed BAI or CSI payload. Discard optional alignment
+/// counts. Validate bin IDs, chunk extents and all section lengths.
+pub fn parse_index(data: [u8]) -> Index fails { Error } {
+    let csi = bstr.starts_with_str(data, b"CSI\x01")
+    if !csi && !bstr.starts_with_str(data, b"BAI\x01") { fail Error.Index }
+    let at: u64 = 4
+    let min_shift: u64 = 14
+    let depth: u64 = 5
+    if csi {
+        min_shift = integer(data, mut at)?
+        depth = integer(data, mut at)?
+        if depth > 10 || min_shift > 31 { fail Error.Index }
+        let extra = integer(data, mut at)?
+        if extra > data.len() - at { fail Error.Index }
+        at += extra
+    }
+    let limit = first_bin(depth + 1)
+    let references = integer(data, mut at)?
+    if references > (data.len() - at) / 4 { fail Error.Index }
+    let index = Index { csi, min_shift, depth, refs: [], bins: [], chunks: [], offsets: [] }
+    for id in 0..references {
+        let first = index.bins.len()
+        let n = integer(data, mut at)?
+        if n > (data.len() - at) / 8 { fail Error.Index }
+        let metadata = false
+        for j in 0..n {
+            let number = integer(data, mut at)?
+            let loffset = if csi { offset(data, mut at)? } else { 0 }
+            let count = integer(data, mut at)?
+            if count > (data.len() - at) / 16 { fail Error.Index }
+            if number == limit + 1 {
+                if count != 2 || metadata { fail Error.Index }
+                metadata = true
+                at += 32
+                continue
+            }
+            if number >= limit { fail Error.Index }
+            let start = index.chunks.len()
+            for k in 0..count {
+                let begin = offset(data, mut at)?
+                let end = offset(data, mut at)?
+                if end < begin { fail Error.Index }
+                if end != begin { index.chunks.push(Chunk { begin, end }) }
+            }
+            index.bins.push(Bin { number: number.to_u32(), first: start, stop: index.chunks.len(), loffset })
+        }
+        let stop = index.bins.len()
+        let bins = index.bins.slice_mut(first, stop)
+        std.slice.sort_unstable(mut bins)
+        if bins.len() > 1 {
+            for i in 1..bins.len() { if bins[i].number == bins[i - 1].number { fail Error.Index } }
+        }
+        let linear = index.offsets.len()
+        let count = if csi { 0 } else { integer(data, mut at)? }
+        if count > (data.len() - at) / 8 { fail Error.Index }
+        for i in 0..count { index.offsets.push(offset(data, mut at)?) }
+        index.refs.push(ReferenceBins { first, stop, linear, count })
+    }
+    if data.len() - at != 0 && data.len() - at != 8 { fail Error.Index }
+    index
+}
+
+/// Open a BAI or CSI file. Both plain and BGZF-compressed forms are accepted.
+pub fn Index.open(path: str) -> Index
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    let reader = bgzf.Input.open(path)?
+    defer reader.close_quiet()
+    let bytes = std.bytes.Bytes.new()
+    let _ = reader.read_bytes(mut bytes, std.u64.MAX)?
+    parse_index(bytes)?
+}
+
+priv fn exists(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { let _ = std.sys.Fs.lstat(path)?; true }
+    catch { std.sys.IoError { kind: .NotFound, .. } => false, e => fail e }
+}
+
+/// Discover the adjacent index, preferring .bam.csi, .csi, .bam.bai, .bai.
+pub fn Index.open_for(path: str) -> Index
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    Index.open(Index.path_for(path)?)?
+}
+
+/// Locate the index next to a BAM path without opening or parsing it.
+pub fn Index.path_for(path: str) -> str needs { std.sys.Fs } fails { Error, std.sys.IoError } {
+    for ext in [".csi", ".bai"] {
+        let full = "$path$ext"
+        if exists(full)? { return full }
+        if path.ends_with(".bam") {
+            let stem = path[..path.len() - 4]
+            let short = "$stem$ext"
+            if exists(short)? { return short }
+        }
+    }
+    fail Error.MissingIndex
+}

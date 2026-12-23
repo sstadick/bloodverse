@@ -1,0 +1,81 @@
+namespace bgzf
+
+test "virtual offsets round-trip with stored, random and compressible blocks" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("out.bgzf")?
+        let random = std.rand.seeded(893)
+        let data = std.bytes.Bytes.with_capacity(PAYLOAD * 3 + 1)
+        for i in 0..PAYLOAD * 2 { data.push_byte(random.below(256).to_u8()) }
+        for i in 0..PAYLOAD + 1 { data.push_byte(42) }
+        for level in [0u8, 2, 6] {
+            let output = io.Writer.create(path)?
+            let w = Writer.parallel(move output, level, 3)?
+            let first: u64 = 0
+            let second: u64 = 0
+            try {
+                w.write(data.view_range(0, PAYLOAD - 1))?
+                w.reserve_record(2)?
+                first = w.tell()?
+                assert block_offset(first) == 0
+                w.write("ab")?
+                second = w.tell()?
+                assert second == first + 2
+                w.write(data)?
+                w.flush()?
+                w.write("!")?
+            } catch {
+                e => { w.abort(); fail e }
+            }
+            w.close()?
+            let r = Reader.open(path)?
+            defer r.close_quiet()
+            r.seek(first)?
+            assert std.bytes.eq(r.peek(2)?, "ab")
+            r.consume(2)
+            assert r.tell() == second
+            let all = std.bytes.Bytes.new()
+            assert r.read_bytes(mut all, data.len() + 2)? == data.len() + 1
+            assert std.bytes.eq(all.view_range(0, data.len()), data)
+            assert all.view_of()[data.len()] == '!'
+            assert r.has_eof_marker()
+            r.seek(second)?
+            assert std.bytes.eq(r.peek(97)?, data.view_range(0, 97))
+        }
+    }
+}
+
+test "level validation preserves an existing file and empty output is canonical" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("new.bgzf")?
+        let previous: Vec<u8> = b"previous"
+        std.sys.Fs.write(path, previous)?
+        let rejected = try {
+            let invalid = Writer.create(path, 10)?
+            invalid.abort()
+            false
+        } catch {
+            deflate.Error.InvalidLevel => true
+            e => fail e
+        }
+        assert rejected && std.bytes.eq(std.sys.Fs.read(path)?, "previous")
+        let empty = Writer.create(path, 0)?
+        try {
+            let too_long = try {
+                empty.reserve_record(PAYLOAD + 1)?
+                false
+            } catch {
+                Error.Size => true
+                e => fail e
+            }
+            assert too_long && empty.tell()? == 0
+            empty.flush()?
+            empty.write("")?
+        } catch { e => { empty.abort(); fail e } }
+        empty.close()?
+        assert std.bytes.eq(std.sys.Fs.read(path)?, EOF_BLOCK)
+    }
+}

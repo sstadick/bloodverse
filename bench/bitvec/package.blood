@@ -1,0 +1,6 @@
+Package {
+    name: "bitvec_bench"
+    entry: "bitvec_bench.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "bitvec" }]
+}

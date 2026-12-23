@@ -1,0 +1,11 @@
+Package {
+    name: "bedcov"
+    entry: "bedcov.main"
+    caps: [.Env, .Fs, .Stdio, .Scheduler]
+    deps: [
+        Dep { name: "intervals" }
+        Dep { name: "io", caps: [.Fs, .Stdio] }
+        Dep { name: "regions", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "tsv", caps: [.Fs, .Stdio] }
+    ]
+}

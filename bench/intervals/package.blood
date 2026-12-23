@@ -1,0 +1,6 @@
+Package {
+    name: "intervals_bench"
+    entry: "intervals_bench.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "intervals" }, Dep { name: "radix" }]
+}

@@ -1,0 +1,188 @@
+namespace seqair
+
+/// Owned BAM text and reference dictionary in file order.
+pub struct Header {
+    priv first: u64 = 0
+    priv text: Vec<u8>
+    priv names: Vec<str>
+    priv lengths: Vec<u32>
+    priv ids: std.Map<str, u32>
+}
+
+/// Borrow the original SAM header text, including any NUL padding.
+pub fn Header.text(h: Header) -> [u8] { h.text.view_of() }
+
+/// Number of reference entries in the BAM header.
+pub fn Header.len(h: Header) -> u64 { h.lengths.len() }
+
+/// Find a reference by its exact byte name, with no temporary string.
+pub fn Header.reference_id(h: Header, name: [u8]) -> Option<u32> { h.ids.lookup_bytes(name) }
+
+/// Borrow a reference name. Requires id < len().
+pub fn Header.name(h: Header, id: u64) -> [u8] { h.names[id] }
+
+/// Reference size in bases. Requires id < len().
+pub fn Header.length(h: Header, id: u64) -> u32 { h.lengths[id] }
+
+priv fn exact(mut source: bgzf.Reader, bytes: u64) -> [u8]
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    let b = source.peek(bytes)?
+    if b.len() != bytes { fail Error.Truncated }
+    b
+}
+
+priv fn header_number(mut source: bgzf.Reader) -> u64
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    let x = std.bytes.load_i32_le(exact(mut source, 4)?, 0)
+    if x < 0 { fail Error.Header }
+    source.consume(4)
+    x.to_u64()
+}
+
+priv fn dictionary(mut source: bgzf.Reader) -> Header
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    if !bstr.equal(exact(mut source, 4)?, b"BAM\x01") { fail Error.Header }
+    source.consume(4)
+    let size = header_number(mut source)?
+    let text = exact(mut source, size)?.to_vec()
+    source.consume(size)
+    let n = header_number(mut source)?
+    let header = Header { text, names: [], lengths: [], ids: std.Map.new<str, u32>() }
+    for id in 0..n {
+        let len = header_number(mut source)?
+        if len < 2 { fail Error.Header }
+        let raw = exact(mut source, len)?
+        if raw[len - 1] != 0 || bstr.find_byte(raw[..len - 1], 0) >= 0 { fail Error.Header }
+        let name = std.text.from_utf8_slice(raw[..len - 1]) catch { _ => fail Error.Header }
+        if header.ids.contains_str(name) { fail Error.Header }
+        source.consume(len)
+        let bases = header_number(mut source)?
+        let _ = header.ids.put(name.clone(), id.to_u32())
+        header.names.push(move name)
+        header.lengths.push(bases.to_u32())
+    }
+    header.first = source.tell()
+    header
+}
+
+/// Linear BAM stream with a retained header. The last record borrows the
+/// decoded BGZF buffer, even when a record spans multiple blocks.
+pub linear struct Reader {
+    priv info: Header
+    priv records: Records
+}
+
+/// BAM stream separated from the reference dictionary. Each worker may
+/// hold one Records handle and borrow a single shared Header.
+pub linear struct Records {
+    priv source: bgzf.Reader
+    priv references: u64
+    priv pending: u64 = 0
+    priv plans: Vec<TagLayout>
+}
+
+/// Open another handle to the same BAM using a previously parsed header.
+/// The file and header must match. The position starts at the first record.
+pub fn Records.reopen(path: str, header: Header) -> Records
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, bgzf.Error } {
+    let source = bgzf.Reader.open(path)?
+    source.seek(header.first) catch { e => { source.close_quiet(); fail e } }
+    Records { source, plans: tag_layouts(), references: header.len() }
+}
+
+/// Open a BAM file and parse the header. An index is optional for streaming.
+pub fn Reader.open(path: str) -> Reader
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    let source = bgzf.Reader.open(path)?
+    Reader.new(move source)?
+}
+
+/// Take ownership of a BGZF stream, including a buffered standard input.
+pub fn Reader.new(move source: bgzf.Reader) -> Reader
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    let info = dictionary(mut source) catch { e => { source.close_quiet(); fail e } }
+    let records = Records { source, plans: tag_layouts(), references: info.len() }
+    Reader { info, records }
+}
+
+/// Borrow the header until the next mutating operation.
+pub fn Reader.header(r: Reader) -> view Header { r.info }
+
+/// Separate the owned dictionary and stream at the current position.
+pub fn Reader.into_parts(move r: Reader) -> (Header, Records) {
+    let Reader { info, records } = move r
+    (info, records)
+}
+
+/// Close the underlying stream, suppressing secondary close errors.
+pub fn Reader.close_quiet(move r: Reader) needs { std.sys.Fs } {
+    let Reader { info: _, records } = move r
+    records.close_quiet()
+}
+
+/// BGZF virtual offset for the next record. Pass the result to seek.
+pub fn Reader.tell(mut r: Reader) -> u64 { r.records.tell() }
+
+/// Seek to a record boundary, retaining the original BAM dictionary.
+pub fn Reader.seek(mut r: Reader, offset: u64)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, bgzf.Error } {
+    r.records.seek(offset)?
+}
+
+/// Read and validate the next alignment. Finish with the record before advancing.
+pub fn Reader.next(mut r: Reader) -> Option<Record>
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    r.records.next()?
+}
+
+/// Close a separated stream and release the BGZF buffers.
+pub fn Records.close_quiet(move r: Records) needs { std.sys.Fs } {
+    let Records { source, references: _, pending: _, plans: _ } = move r
+    source.close_quiet()
+}
+
+@inline
+priv fn advance(mut r: Records) {
+    if r.pending != 0 { r.source.consume(r.pending); r.pending = 0 }
+}
+
+/// BGZF virtual offset for the next record. Pass the result to seek.
+pub fn Records.tell(mut r: Records) -> u64 {
+    advance(mut r)
+    r.source.tell()
+}
+
+/// Seek to a record boundary, retaining the original BAM dictionary.
+pub fn Records.seek(mut r: Records, offset: u64)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, bgzf.Error } {
+    r.pending = 0
+    r.source.seek(offset)?
+}
+
+// Ensure that a complete record is contiguous. Include the size
+// prefix in the returned byte count. Zero denotes a clean EOF.
+@inline(always)
+priv fn frame_size(mut r: Records) -> u64
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    advance(mut r)
+    if r.source.buffer().len() < 4 {
+        let prefix = r.source.peek(4)?
+        if prefix.len() == 0 { return 0 }
+        if prefix.len() != 4 { fail Error.Truncated }
+    }
+    let n = std.bytes.load_u32_le(r.source.buffer(), 0).to_u64()
+    if n < 32 || n > 2147483647 { fail Error.Record }
+    if r.source.buffer().len() < n + 4 { let _ = exact(mut r.source, n + 4)? }
+    n + 4
+}
+
+/// Read and validate the next alignment, or return None at clean EOF.
+/// Finish with the borrowed record before advancing or seeking.
+@inline(always)
+pub fn Records.next(mut r: Records) -> Option<Record>
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    let size = frame_size(mut r)?
+    if size == 0 { return .None }
+    r.pending = size
+    .Some(parse_body(r.source.buffer()[4..size], r.references, mut r.plans.view_of_mut())?)
+}

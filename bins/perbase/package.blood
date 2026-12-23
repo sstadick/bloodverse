@@ -1,0 +1,24 @@
+Package {
+    name: "perbase"
+    entry: "perbase.main"
+    caps: [.Env, .Fs, .Stdio, .Scheduler]
+    deps: [
+        Dep { name: "cramcodecs" }
+        Dep { name: "cramextras", allow_ffi: true }
+        Dep { name: "bstr" }
+        Dep { name: "bitvec" }
+        Dep { name: "coverage" }
+        Dep { name: "intervals" }
+        Dep { name: "opts" }
+        Dep { name: "cram", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "alignments", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "seqair", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "faidx", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "pileup", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "regions", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "bgzf", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "deflate" }
+        Dep { name: "io", caps: [.Fs, .Stdio] }
+        Dep { name: "tsv", caps: [.Fs, .Stdio] }
+    ]
+}

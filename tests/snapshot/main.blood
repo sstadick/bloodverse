@@ -1,0 +1,154 @@
+// One line per case, using the format in tests/oracle/src/main.rs.
+namespace snapshot
+
+priv fn hex(mut out: std.bytes.Bytes, s: [u8]) {
+    let digits: [u8] = "0123456789abcdef"
+    out.push_byte('[')
+    for b in s {
+        out.push_byte(digits[(b >> 4).to_u64()])
+        out.push_byte(digits[(b & 15).to_u64()])
+    }
+    out.push_byte(']')
+}
+
+priv fn unhex(s: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(s.len() / 2)
+    let _ = out.push_hex_decoded(std.bytes.to_str(s) ?? "") ?? 0
+    assert out.len() * 2 == s.len()
+    out
+}
+
+priv fn separator(c: u32) -> bool { c == 0 || c == 'a' || c == 0xfffd }
+
+priv fn pieces(mut out: std.bytes.Bytes, cursor: bstr.Split) {
+    let it = cursor
+    while it.next() is .Some(p) { hex(mut out, p) }
+    out.push_byte('|')
+}
+
+priv fn records(mut out: std.bytes.Bytes, cursor: bstr.Lines) {
+    let it = cursor
+    while it.next() is .Some(line) { hex(mut out, line) }
+    out.push_byte('|')
+}
+
+priv fn once(mut out: std.bytes.Bytes, parts: Option<([u8], [u8])>) {
+    if parts is .Some(pair) {
+        let (left, right) = pair
+        hex(mut out, left)
+        hex(mut out, right)
+    }
+    out.push_byte('|')
+}
+
+priv fn snapshot(mut out: std.bytes.Bytes, s: [u8], p: [u8], n: u64) {
+    let (cp, size, valid) = bstr.decode_utf8(s)
+    let (rcp, rsize, rvalid) = bstr.decode_last_utf8(s)
+    let (end, error) = bstr.validate_utf8(s)
+    out.push_str("$cp,$size,$valid,$rcp,$rsize,$rvalid,$end,$error|")
+    let clean = bstr.to_str_lossy(s)
+    let escaped = bstr.escape_bytes(s)
+    hex(mut out, clean)
+    hex(mut out, escaped)
+    hex(mut out, bstr.unescape_bytes(escaped))
+    hex(mut out, bstr.unescape_bytes(clean))
+    let (ch, width) = bstr.decode_utf8_lossy(p)
+    let scalar: u32 = if width == 0 { 0 } else { ch }
+    let f = bstr.find_char(s, scalar)
+    let r = bstr.rfind_char(s, scalar)
+    out.push_str("$f,$r|")
+    hex(mut out, bstr.trim(s))
+    hex(mut out, bstr.trim_start(s))
+    hex(mut out, bstr.trim_end(s))
+    hex(mut out, bstr.to_ascii_lowercase(s))
+    hex(mut out, bstr.to_ascii_uppercase(s))
+    let rev = bstr.repeatn(s, 1)
+    bstr.reverse_chars(mut rev.slice_mut(0, s.len()))
+    hex(mut out, rev)
+    out.push_byte('|')
+    let chars = bstr.char_indices(s)
+    while chars.next() is .Some(item) {
+        let (a, b, c) = item
+        out.push_str("$a,$b,$c;")
+    }
+    out.push_byte('|')
+    let chunks = bstr.utf8_chunks(s)
+    while chunks.next() is .Some(pair) {
+        let (a, b) = pair
+        hex(mut out, a)
+        hex(mut out, b)
+    }
+    out.push_byte('|')
+    let words = bstr.fields(s)
+    while words.next() is .Some(part) { hex(mut out, part) }
+    out.push_byte('|')
+    records(mut out, bstr.lines(s))
+    records(mut out, bstr.lines_by_byte(s))
+    records(mut out, bstr.lines_with_terminator(s))
+
+    let left = bstr.find(s, p)
+    let right = bstr.rfind(s, p)
+    assert bstr.finder(p).find(s) == left && bstr.finder_reverse(p).rfind(s) == right
+    let fs = bstr.find_byteset(s, p)
+    let rs = bstr.rfind_byteset(s, p)
+    let fnm = bstr.find_not_byteset(s, p)
+    let rnm = bstr.rfind_not_byteset(s, p)
+    out.push_str("$left,$right,$fs,$rs,$fnm,$rnm|")
+    let hits = bstr.find_iter(s, p)
+    while hits.next() is .Some(i) { out.push_u64(i); out.push_byte(',') }
+    out.push_byte('|')
+    let backwards = bstr.rfind_iter(s, p)
+    while backwards.next() is .Some(i) { out.push_u64(i); out.push_byte(',') }
+    out.push_byte('|')
+    pieces(mut out, bstr.split_str(s, p))
+    pieces(mut out, bstr.rsplit_str(s, p))
+    pieces(mut out, bstr.splitn_str(s, p, n))
+    pieces(mut out, bstr.rsplitn_str(s, p, n))
+    hex(mut out, bstr.replace(s, p, b"\xff!"))
+    hex(mut out, bstr.replacen(s, p, b"\xff!", n))
+    let eq = bstr.equal(s, p)
+    let contains = bstr.contains_str(s, p)
+    let starts = bstr.starts_with_str(s, p)
+    let ends = bstr.ends_with_str(s, p)
+    let ascii = bstr.is_ascii(s)
+    let non = bstr.find_non_ascii_byte(s)
+    out.push_str("|$eq,$contains,$starts,$ends,$ascii,$non|")
+    once(mut out, bstr.split_once_str(s, p))
+    once(mut out, bstr.rsplit_once_str(s, p))
+    let reverse = bstr.repeatn(s, 1)
+    bstr.reverse_bytes(mut reverse.slice_mut(0, s.len()))
+    hex(mut out, reverse)
+    hex(mut out, bstr.repeatn(s, n))
+    hex(mut out, bstr.trim_with(s, separator))
+    bstr.fields_with(s, separator) { part => hex(mut out, part) }
+    out.push_byte('|')
+    let buffer = std.bytes.Bytes.new()
+    buffer.push_str("prefix:")
+    bstr.replace_into(s, p, b"\xff!", mut buffer)
+    bstr.replacen_into(s, p, b"\xff!", n, mut buffer)
+    bstr.to_str_lossy_into(s, mut buffer)
+    hex(mut out, buffer)
+    out.push_byte('\n')
+}
+
+priv fn run() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let data = std.sys.Stdio.read_all_bytes(67108864)?
+    let out = std.bytes.Bytes.with_capacity(65536)
+    let lines = bstr.lines(data)
+    while lines.next() is .Some(line) {
+        let .Some(first) = bstr.split_once_str(line, "|") else { assert false; return }
+        let (s, rest) = first
+        let .Some(second) = bstr.split_once_str(rest, "|") else { assert false; return }
+        let (p, n) = second
+        assert n.len() == 1 && n[0] >= '0' && n[0] <= '9'
+        snapshot(mut out, unhex(s), unhex(p), (n[0] - '0').to_u64())
+        if out.len() >= 65536 { std.sys.Stdio.write_out(out)?; out.clear() }
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { run()?; 0 } catch { std.sys.IoError { .. } => 1 }
+    }
+}

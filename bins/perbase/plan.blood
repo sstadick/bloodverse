@@ -1,0 +1,119 @@
+namespace perbase
+
+// The same jobs feed both depth modes. Generate lazily so a small chunk
+// size does not allocate a job array proportional to reference length.
+priv struct Plan {
+    priv restricted: bool
+    priv split: bool = false
+    priv tail: intervals.Interval = intervals.Interval { sequence: 0, begin: 0, end: 0 }
+    priv targets: Vec<intervals.Interval>
+    priv width: u64
+    priv sequence: u64 = 0
+    priv begin: u64 = 0
+    priv first: u64 = 0
+    priv next_target: u64 = 0
+}
+
+priv fn resolve(header: seqair.Header, name: [u8]) -> Option<regions.Reference> {
+    let .Some(id) = header.reference_id(name) else { return .None }
+    .Some(regions.Reference { id, length: header.length(id.to_u64()) })
+}
+
+priv fn plan(o: Options, header: seqair.Header, workers: u64) -> Plan
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, bgzf.Error, regions.Error } {
+    let targets: Vec<intervals.Interval> = []
+    let restricted = !o.bed.is_empty() || !o.variants.is_empty()
+    let width = o.chunksize
+    if restricted {
+        if !o.bed.is_empty() {
+            regions.read(o.bed, .Bed, { name => resolve(header, name) }, mut targets)?
+        }
+        if !o.variants.is_empty() {
+            regions.read(o.variants, .Variants, { name => resolve(header, name) }, mut targets)?
+        }
+        if o.separate {
+            let n = targets.len()
+            let slice = targets.slice_mut(0, n)
+            intervals.sort(mut slice)
+        } else { intervals.coalesce(mut targets) }
+        // Perbase intersects requested intervals with a window of one
+        // chunk per worker. Unrestricted jobs always have chunk width.
+        width = std.num.min(4294967295, width * workers)
+    }
+    Plan { restricted, targets, width }
+}
+
+priv fn next_job(mut p: Plan, header: seqair.Header) -> Option<intervals.Interval> {
+    while p.sequence < header.len() {
+        let size = header.length(p.sequence).to_u64()
+        if p.begin >= size { p.sequence += 1; p.begin = 0; continue }
+        let sequence = p.sequence.to_u32()
+        let stop = std.num.min(p.begin + p.width, size)
+        if !p.restricted {
+            let job = intervals.Interval { sequence, begin: p.begin.to_u32(), end: stop.to_u32() }
+            p.begin = stop
+            return .Some(job)
+        }
+        while p.first < p.targets.len() {
+            let candidate = p.targets[p.first]
+            if candidate.sequence > sequence ||
+                (candidate.sequence == sequence && candidate.end.to_u64() > p.begin) { break }
+            p.first += 1
+        }
+        if p.first == p.targets.len() { return .None }
+        let left = p.targets[p.first]
+        if left.sequence > sequence {
+            p.sequence = left.sequence.to_u64()
+            p.begin = 0
+            continue
+        }
+        if left.begin.to_u64() >= stop {
+            p.begin = left.begin.to_u64() / p.width * p.width
+            continue
+        }
+        p.next_target = std.num.max(p.next_target, p.first)
+        while p.next_target < p.targets.len() {
+            let target = p.targets[p.next_target]
+            if target.sequence != sequence || target.begin.to_u64() >= stop { break }
+            p.next_target += 1
+            if target.end.to_u64() <= p.begin { continue }
+            return .Some(intervals.Interval { sequence,
+                begin: std.num.max(p.begin.to_u32(), target.begin), end: std.num.min(stop.to_u32(), target.end) })
+        }
+        p.next_target = p.first
+        p.begin = stop
+    }
+    .None
+}
+
+priv fn thread_count(o: Options) -> u64 needs { std.tasks.Tasks } {
+    let pool = std.tasks.Tasks.width()
+    if o.threads == 0 { pool } else { std.num.min(o.threads, pool) }
+}
+
+// A single ordered coverage result may have several independent BAM
+// queries. Tags mark only the boundaries that the writer should undo.
+priv const NO_HITS: u32 = 4
+priv const FROM_LEFT: u32 = 1
+priv const INTO_RIGHT: u32 = 2
+priv const TILE: u64 = 65536
+
+priv fn next_part(mut p: Plan, header: seqair.Header, index: alignments.Index) -> Option<intervals.Interval> {
+    let job = if p.tail.begin < p.tail.end { p.tail } else {
+        let .Some(fresh) = next_job(mut p, header) else { return .None }
+        if !index.may_overlap(fresh.sequence, fresh.begin, fresh.end) {
+            fresh.tag = NO_HITS
+            return .Some(fresh)
+        }
+        if !p.split { return .Some(fresh) }
+        fresh
+    }
+    if job.end.to_u64() - job.begin.to_u64() > TILE + TILE / 4 {
+        // Starting on a BAI bin avoids inflating many records twice.
+        let cut = ((job.begin.to_u64() + TILE) & ~16383u64).to_u32()
+        p.tail = intervals.Interval { sequence: job.sequence, begin: cut, end: job.end, tag: FROM_LEFT }
+        job.end = cut
+        job.tag |= INTO_RIGHT
+    } else { p.tail.end = 0 }
+    .Some(job)
+}

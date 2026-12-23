@@ -1,0 +1,133 @@
+namespace faidx
+
+priv linear enum Source {
+    Plain(io.Reader)
+    Compressed(bgzf.Reader, bgzf.Gzi)
+    Taken
+}
+
+/// Indexed FASTA or FASTQ handle. Use one handle per independent cursor.
+pub linear struct Reader {
+    priv source: Source
+    priv info: Index
+}
+
+/// Open a sequence file, its adjacent .fai and, for BGZF, its .gzi.
+pub fn Reader.open(path: str) -> Reader needs { std.sys.Fs, std.sys.Stdio }
+    fails { Error, std.sys.IoError, bgzf.Error } {
+    let info = Index.open("$path.fai")?
+    let raw = io.Reader.open(path)?
+    let magic = raw.peek(2) catch { e => { raw.close_quiet(); fail e } }
+    if bstr.equal(magic, b"\x1f\x8b") {
+        let offsets = bgzf.Gzi.open("$path.gzi") catch { e => { raw.close_quiet(); fail e } }
+        Reader { info, source: .Compressed(bgzf.Reader.new(move raw), offsets) }
+    } else {
+        Reader { info, source: .Plain(raw) }
+    }
+}
+
+/// Borrow the sequence dictionary.
+pub fn Reader.index(r: Reader) -> view Index { r.info }
+
+priv fn release(move src: Source) needs { std.sys.Fs } {
+    match move src {
+        .Plain(file) => file.close_quiet()
+        .Compressed(reader, _) => reader.close_quiet()
+        .Taken => ()
+    }
+}
+
+/// Close the file, ignoring secondary errors.
+pub fn Reader.close_quiet(move r: Reader) needs { std.sys.Fs } {
+    let Reader { source, info: _ } = move r
+    release(move source)
+}
+
+priv fn extract<S: ?Discard + io.BufRead>(
+    mut source: S, e: Entry, column: u64, n: u64, mut out: std.bytes.Bytes,
+    request: (mut S, u64) -> () fails E
+) fails { Error, E } {
+    let col = column
+    while out.len() < n {
+        if col == e.line_bases {
+            let skip = e.line_width - e.line_bases
+            if source.unread().len() < skip { request(mut source, skip)? }
+            let bytes = source.unread()
+            if bytes.len() < skip || bytes[skip - 1] != '\n' || (skip == 2 && bytes[0] != '\r') {
+                fail Error.Data
+            }
+            source.advance(skip)
+            col = 0
+        }
+        if source.unread().len() == 0 { request(mut source, 1)? }
+        let data = source.unread()
+        if data.len() == 0 { fail Error.Data }
+        let take = std.num.min(std.num.min(e.line_bases - col, n - out.len()), data.len())
+        let part = data[..take]
+        if bstr.memchr2('\n', '\r', part) >= 0 { fail Error.Data }
+        out.push_bytes(part)
+        source.advance(take)
+        col += take
+    }
+}
+
+// Restore the linear reader before returning on both paths, including
+// failures. The next fetch always starts with a fresh absolute seek.
+priv fn read(mut src: Source, e: Entry, base: u64, begin: u64, end: u64, mut out: std.bytes.Bytes)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    out.clear()
+    if begin > end || end > e.length { fail Error.Bounds }
+    if begin == end { return }
+    let col = begin % e.line_bases
+    let at = base + (begin / e.line_bases) * e.line_width + col
+    match move std.mem.replace(mut src, Source.Taken) {
+        .Plain(file) => {
+            try {
+                file.seek(at)?
+                extract(mut file, e, col, end - begin, mut out, { mut r, n => let _ = r.peek(n)? })?
+            } catch { err => {
+                release(std.mem.replace(mut src, Source.Plain(file)))
+                out.clear()
+                fail err
+            } }
+            release(std.mem.replace(mut src, Source.Plain(file)))
+        }
+        .Compressed(file, offsets) => {
+            try {
+                file.seek(offsets.locate(at)?)?
+                extract(mut file, e, col, end - begin, mut out, { mut r, n => let _ = r.peek(n)? })?
+            } catch { err => {
+                release(std.mem.replace(mut src, Source.Compressed(file, offsets)))
+                out.clear()
+                fail err
+            } }
+            release(std.mem.replace(mut src, Source.Compressed(file, offsets)))
+        }
+        .Taken => assert false
+    }
+}
+
+/// Replace out with sequence bytes in [begin, end), by zero-based ID.
+/// Preserves the original case and clears out on error.
+pub fn Reader.fetch_id(mut r: Reader, id: u64, begin: u64, end: u64, mut out: std.bytes.Bytes)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    if id >= r.info.len() { out.clear(); fail Error.Unknown }
+    let e = r.info.entry(id)
+    read(mut r.source, e, e.offset, begin, end, mut out)?
+}
+
+/// Replace out with sequence bytes in [begin, end), by exact name.
+pub fn Reader.fetch(mut r: Reader, name: [u8], begin: u64, end: u64, mut out: std.bytes.Bytes)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    let .Some(id) = r.info.reference_id(name) else { out.clear(); fail Error.Unknown }
+    r.fetch_id(id, begin, end, mut out)?
+}
+
+/// Replace out with the original FASTQ quality characters in [begin, end).
+pub fn Reader.fetch_quality(mut r: Reader, name: [u8], begin: u64, end: u64, mut out: std.bytes.Bytes)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    let .Some(id) = r.info.reference_id(name) else { out.clear(); fail Error.Unknown }
+    let e = r.info.entry(id)
+    let .Some(base) = e.quality else { out.clear(); fail Error.NoQuality }
+    read(mut r.source, e, base, begin, end, mut out)?
+}

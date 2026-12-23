@@ -1,0 +1,133 @@
+namespace cramcodecs
+
+// A single 32-bit lookup supplies symbol, slot bias and frequency - 1.
+// Per-row limits exclude unused slots and stale rows on reuse.
+priv struct Table {
+    priv entries: buf<u32>
+    priv valid: [u32; 256] = [0; 256]
+    priv bits: u64 = 12
+}
+
+priv fn prepare(mut t: Table, bits: u64, order1: bool) fails { Error } {
+    if bits == 0 || bits > 12 { fail Error.Invalid }
+    t.bits = bits
+    t.valid = [0; 256]
+    let count = if order1 { 256u64 << bits } else { 1u64 << bits }
+    if t.entries.len() < count { t.entries = std.buf.filled<u32>(count, 0) }
+}
+
+priv fn fill_row(mut t: Table, context: u64, frequencies: [u32], normalize: bool) fails { Error } {
+    let width = 1u64 << t.bits
+    let shift: u64 = 0
+    if normalize {
+        let sum: u64 = 0
+        for f in frequencies { sum += f.to_u64() }
+        if sum == 0 { return }
+        while sum < width { sum <<= 1; shift += 1 }
+        if sum != width { fail Error.Invalid }
+    }
+    let slot: u64 = 0
+    let base = context * width
+    for i in 0..256 {
+        let n = frequencies[i].to_u64() << shift
+        if n == 0 { continue }
+        if slot + n > width { fail Error.Invalid }
+        let head = ((n.to_u32() - 1) << 20) | i.to_u32()
+        for j in 0..n { t.entries.set(base + slot + j, head | (j.to_u32() << 8)) }
+        slot += n
+    }
+    t.valid[context] = slot.to_u32()
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn step(t: Table, context: u64, mut state: u32, mut s: Stream, wide: bool) -> u8 fails { Error } {
+    let code = state & ((1u32 << t.bits.to_u32()) - 1)
+    if code >= t.valid[context] { fail Error.Invalid }
+    let item = t.entries.get((context << t.bits) | code.to_u64())
+    state = ((item >> 20) + 1) * (state >> t.bits.to_u32()) + ((item >> 8) & 4095)
+    if wide {
+        if state < 32768 {
+            if s.data.len() - s.at < 2 { fail Error.Truncated }
+            state = (state << 16) | std.bytes.load_u16_le(s.data, s.at).to_u32()
+            s.at += 2
+        }
+    } else {
+        while state < 8388608 { state = (state << 8) | byte(mut s)?.to_u32() }
+    }
+    item.to_u8()
+}
+
+// Order zero interleaves lanes, order one partitions the output into
+// contiguous streams. The final order-one stream absorbs the remainder.
+priv fn states(mut s: Stream, t: Table, lanes: u64, order1: bool, wide: bool, mut dst: [u8]) fails { Error } {
+    let state: [u32; 32] = [0; 32]
+    let previous: [u8; 32] = [0; 32]
+    for i in 0..lanes { state[i] = word(mut s)? }
+    if order1 {
+        let each = dst.len() / lanes
+        for i in 0..each {
+            for lane in 0..lanes {
+                let symbol = step(t, previous[lane].to_u64(), mut state[lane], mut s, wide)?
+                dst[lane * each + i] = symbol
+                previous[lane] = symbol
+            }
+        }
+        let last = lanes - 1
+        for i in each * lanes..dst.len() {
+            let symbol = step(t, previous[last].to_u64(), mut state[last], mut s, wide)?
+            dst[i] = symbol
+            previous[last] = symbol
+        }
+    } else {
+        for i in 0..dst.len() { dst[i] = step(t, 0, mut state[i & (lanes - 1)], mut s, wide)? }
+    }
+}
+
+// Read ascending indices with a run length after each consecutive pair.
+// The first symbol may be zero. A subsequent explicit zero ends the list.
+priv fn following(mut s: Stream, previous: u64) -> (u64, u64) fails { Error } {
+    let next = byte(mut s)?.to_u64()
+    if next == 0 { return (0, 0) }
+    if next <= previous { fail Error.Invalid }
+    let count = if next == previous + 1 { 1u64 + byte(mut s)?.to_u64() } else { 1u64 }
+    if next + count > 256 { fail Error.Invalid }
+    (next, count)
+}
+
+priv fn read_row(mut s: Stream, mut t: Table, context: u64) fails { Error } {
+    let f: [u32; 256] = [0; 256]
+    let start = byte(mut s)?.to_u64()
+    let count: u64 = 1
+    while count > 0 {
+        for sym in start..start + count {
+            let n = byte(mut s)?.to_u32()
+            if n > 127 { n = ((n & 127) << 8) | byte(mut s)?.to_u32() }
+            f[sym] = n
+        }
+        let (next, number) = following(mut s, start + count - 1)?
+        start = next
+        count = number
+    }
+    fill_row(mut t, context, f, false)?
+}
+
+priv fn rans4(mut t: Table, input: [u8], mut dst: [u8]) fails { Error } {
+    if input.len() < 9 { fail Error.Truncated }
+    if input[0] > 1 || std.bytes.load_u32_le(input, 1).to_u64() != input.len() - 9 ||
+        std.bytes.load_u32_le(input, 5).to_u64() != dst.len() { fail Error.Invalid }
+    let order1 = input[0] == 1
+    let s = Stream { data: input, at: 9 }
+    prepare(mut t, 12, order1)?
+    if order1 {
+        let start = byte(mut s)?.to_u64()
+        let count: u64 = 1
+        while count > 0 {
+            for context in start..start + count { read_row(mut s, mut t, context)? }
+            let (next, number) = following(mut s, start + count - 1)?
+            start = next
+            count = number
+        }
+    } else { read_row(mut s, mut t, 0)? }
+    states(mut s, t, 4, order1, false, mut dst)?
+}

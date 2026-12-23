@@ -1,0 +1,177 @@
+namespace fastx
+
+/// One-based record number and a description of invalid input.
+pub struct Error { pub record: u64, pub message: str }
+
+/// Borrowed record. Sequence and quality lines are joined without
+/// terminators. Quality is empty for FASTA. No case conversion is done.
+pub struct Record {
+    pub name: [u8]
+    pub comment: [u8]
+    pub sequence: [u8]
+    pub quality: [u8]
+    pub fastq: bool
+    pub number: u64
+}
+
+@derive(Copy)
+priv struct Layout {
+    priv length: u64 = 0
+    priv offset: u64 = 0
+    priv quality: u64 = 0
+    priv bases: u64 = 0
+    priv width: u64 = 0
+    priv fastq: bool = false
+}
+
+/// Streaming FASTA and FASTQ reader. Reuses header and record buffers.
+pub linear struct Reader<S> {
+    priv input: S
+    priv title: std.bytes.Bytes
+    priv sequence: std.bytes.Bytes
+    priv quality: std.bytes.Bytes
+    priv number: u64 = 0
+    priv position: u64 = 0
+    priv name_end: u64 = 0
+    priv comment: u64 = 0
+    priv layout: Layout = Layout {}
+}
+
+/// Take ownership of a buffered input at the beginning of a record.
+pub fn Reader.new<S: ?Discard + io.BufRead>(move input: S) -> Reader<S> {
+    Reader<S> { input, title: std.bytes.Bytes.new(), sequence: std.bytes.Bytes.new(), quality: std.bytes.Bytes.new() }
+}
+
+/// Recover the buffered source at its current position.
+pub fn Reader.into_source<S: ?Discard + io.BufRead>(move r: Reader<S>) -> S {
+    let Reader { input, title: _, sequence: _, quality: _, number: _, position: _, name_end: _, comment: _, layout: _ } = move r
+    input
+}
+
+/// Close a plain reader and release buffers.
+pub fn Reader.close_quiet(move r: Reader<io.Reader>) needs { std.sys.Fs } { r.into_source().close_quiet() }
+
+/// Borrow the current record after a successful next or next_with.
+pub fn Reader.record<S: ?Discard + io.BufRead>(r: Reader<S>) -> Record {
+    Record {
+        name: r.title.view_range(0, r.name_end),
+        comment: r.title.view_range(r.comment, r.title.len()),
+        sequence: r.sequence.view_of(), quality: r.quality.view_of(),
+        fastq: r.layout.fastq, number: r.number
+    }
+}
+
+@inline
+priv fn space(b: u8) -> bool { b == ' ' || (b >= '\t' && b <= '\r') }
+
+@inline
+priv fn line(s: [u8]) -> [u8] {
+    let n = s.len()
+    if n != 0 && s[n - 1] == '\n' {
+        n -= 1
+        if n != 0 && s[n - 1] == '\r' { n -= 1 }
+    }
+    s[..n]
+}
+
+priv fn header<S: ?Discard + io.BufRead>(mut r: Reader<S>, request: (mut S, u64) -> () fails E)
+    -> bool fails { Error, E } {
+    loop {
+        let n = io.until_len(mut r.input, '\n', request)?
+        if n == 0 { return false }
+        let text = line(r.input.unread()[..n])
+        if text.len() != 0 {
+            r.number += 1
+            if text[0] != '>' && text[0] != '@' {
+                fail Error { record: r.number, message: "expected > or @ at start of header" }
+            }
+            r.title.clear()
+            r.title.push_bytes(text[1..])
+            let title = r.title.view_of()
+            let i: u64 = 0
+            while i < title.len() && !space(title[i]) { i += 1 }
+            if i == 0 { fail Error { record: r.number, message: "empty sequence name" } }
+            r.name_end = i
+            while i < title.len() && space(title[i]) { i += 1 }
+            r.comment = i
+            r.layout = Layout { offset: r.position + n, fastq: text[0] == '@' }
+            r.input.advance(n)
+            r.position += n
+            return true
+        }
+        r.input.advance(n)
+        r.position += n
+    }
+}
+
+priv fn scan<S: ?Discard + io.BufRead>(mut r: Reader<S>, keep: bool, request: (mut S, u64) -> () fails E)
+    -> bool fails { Error, E } {
+    if !header(mut r, request)? { return false }
+    r.sequence.clear()
+    r.quality.clear()
+    let short = false
+    loop {
+        if r.input.unread().len() == 0 { request(mut r.input, 1)? }
+        let available = r.input.unread()
+        let eof = available.len() == 0
+        if eof || available[0] == '>' || available[0] == '@' {
+            if r.layout.fastq { fail Error { record: r.number, message: "missing FASTQ + line" } }
+            break
+        }
+        let plus = r.layout.fastq && available[0] == '+'
+        let n = io.until_len(mut r.input, '\n', request)?
+        if plus {
+            r.input.advance(n)
+            r.position += n
+            r.layout.quality = r.position
+            break
+        }
+        let data = line(r.input.unread()[..n])
+        if keep {
+            r.sequence.push_bytes(data)
+        } else {
+            if r.layout.length == 0 { r.layout.bases = data.len(); r.layout.width = n }
+            if data.len() == 0 || short || data.len() > r.layout.bases || bstr.memchr2(' ', '\t', data) >= 0 {
+                fail Error { record: r.number, message: "inconsistent sequence lines in .fai input" }
+            }
+            short = data.len() < r.layout.bases || n != r.layout.width
+        }
+        r.layout.length += data.len()
+        r.input.advance(n)
+        r.position += n
+    }
+    if r.layout.fastq {
+        let count: u64 = 0
+        loop {
+            let n = io.until_len(mut r.input, '\n', request)?
+            if n == 0 { fail Error { record: r.number, message: "truncated FASTQ qualities" } }
+            let data = line(r.input.unread()[..n])
+            if data.len() > r.layout.length - count {
+                fail Error { record: r.number, message: "too many FASTQ qualities" }
+            }
+            count += data.len()
+            if keep { r.quality.push_bytes(data) }
+            else if data.len() > r.layout.bases ||
+                (count < r.layout.length && (data.len() != r.layout.bases || n != r.layout.width)) {
+                fail Error { record: r.number, message: "FASTQ wrapping differs between sequence and qualities" }
+            }
+            r.position += n
+            r.input.advance(n)
+            if count == r.layout.length { break }
+        }
+    }
+    true
+}
+
+/// Read a record from a plain source. False means clean EOF.
+pub fn Reader.next(mut r: Reader<io.Reader>) -> bool needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, Error } {
+    scan(mut r, true, { mut input, n => let _ = input.peek(n)? })?
+}
+
+/// Advance a custom buffered source. The refill callback should expose
+/// at least n bytes unless the input ends. False means clean EOF.
+pub fn Reader.next_with<S: ?Discard + io.BufRead>(mut r: Reader<S>, request: (mut S, u64) -> () fails E)
+    -> bool fails { Error, E } {
+    scan(mut r, true, request)?
+}

@@ -1,0 +1,9 @@
+Package {
+    name: "lines_example"
+    entry: "lines_example.main"
+    caps: [.Fs, .Stdio]
+    deps: [
+        Dep { name: "bstr" }
+        Dep { name: "io", caps: [.Fs, .Stdio] }
+    ]
+}

@@ -1,0 +1,68 @@
+namespace io
+
+test "seeking accounts for buffered reads, writes and repositioning after EOF" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("seek")?
+        let out = std.sys.Fs.open(path, .Truncate)?
+        let w = Writer.from_file(move out, 4)
+        try {
+            w.write("ab")?
+            assert w.position() == 2
+            w.seek(1)?
+            w.write("cdef")?
+            w.write("g\n")?
+            assert w.position() == 7
+            w.seek(2)?
+            w.write("b")?
+            w.seek(9)?
+            w.write("X")?
+            assert w.position() == 10
+        } catch { e => { w.abort(); fail e } }
+        w.close()?
+        assert bstr.equal(std.sys.Fs.read(path)?, b"acbefg\n\x00\x00X")
+        for cap in 1..12 {
+            let input = std.sys.Fs.open(path, .Read)?
+            let r = Reader.from_file(move input, cap)
+            defer r.close_quiet()
+            assert r.size()? == 10
+            assert bstr.equal(r.peek(3)?, "acb") && r.position() == 0
+            r.consume(2)
+            assert r.position() == 2
+            let out = std.bytes.Bytes.new()
+            assert r.read_at(8, 9, mut out)? == 2
+            assert bstr.equal(out, b"\x00X") && r.position() == 2
+            assert bstr.equal(r.peek(2)?, "be")
+            r.seek(1)?
+            if r.read_line()? is .Some(v) { assert bstr.equal(v, "cbefg") } else { assert false }
+            assert r.position() == 7
+            r.seek(2)?
+            assert bstr.equal(r.peek(4)?, "befg")
+            r.seek(3)?
+            assert bstr.equal(r.peek(2)?, "ef")
+            r.seek(100)?
+            assert r.read_line()?.is_none()
+            r.seek(0)?
+            assert bstr.equal(r.peek(11)?, b"acbefg\n\x00\x00X")
+            r.seek(9)?
+            assert r.read_bytes(mut out, 16)? == 1
+            assert r.position() == 10 && bstr.equal(out, b"\x00XX")
+            let bad = try r.seek(std.u64.MAX)
+            assert bad is .Err(_) && r.position() == 10
+        }
+    }
+}
+
+test "standard streams reject seeking" {
+    provide { std.sys.Host } {
+        let r = Reader.stdin()
+        defer r.close_quiet()
+        let bad_read = try r.seek(0)
+        assert bad_read is .Err(_)
+        let w = Writer.stdout()
+        let bad_write = try w.seek(0)
+        assert bad_write is .Err(_)
+        w.abort()
+    }
+}

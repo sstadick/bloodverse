@@ -1,0 +1,118 @@
+namespace bstr
+
+@inline(always)
+priv fn escape_one(mut w: std.bytes.SpareWriter, b: u8) {
+    let digits: [u8] = "0123456789ABCDEF"
+    match b {
+        0 => w.push_bytes(b"\\0")
+        '\t' => w.push_bytes(b"\\t")
+        '\r' => w.push_bytes(b"\\r")
+        '\n' => w.push_bytes(b"\\n")
+        '\\' => w.push_bytes(b"\\\\")
+        _ => {
+            let hi = digits[(b >> 4).to_u64()]
+            let lo = digits[(b & 15).to_u64()]
+            let escape: [u8; 4] = ['\\', 'x', hi, lo]
+            w.push_bytes(escape)
+        }
+    }
+}
+
+/// Escape arbitrary bytes as UTF-8 text. Printable non-space ASCII and
+/// valid non-ASCII scalars pass through. Hex escapes use uppercase digits.
+pub fn escape_bytes(s: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    escape_bytes_into(s, mut out)
+    out.into_str_lossy()
+}
+
+/// Append the escaped UTF-8 form to a separate buffer, retaining its prefix.
+@inline(always)
+pub fn escape_bytes_into(s: [u8], mut out: std.bytes.Bytes) {
+    // When the input is valid we can skip non-ASCII bytes in bulk. On
+    // failure, decode scalars and hex-escape each malformed byte.
+    if s.len() >= 128 && is_utf8(s) {
+        append_escaped(s, true, mut out)
+    } else {
+        append_escaped(s, false, mut out)
+    }
+}
+
+@inline(always)
+priv fn append_escaped(s: [u8], valid: bool, mut out: std.bytes.Bytes) {
+    let i: u64 = 0
+    while i < s.len() {
+        let end = std.num.min(i + 4096, s.len())
+        // Hex escapes use four bytes. A valid scalar may cross end.
+        let _ = out.write_spare((end - i) * 4 + 3) { w =>
+            let start = i
+            while i < end {
+                let b = s[i]
+                if b >= 0x21 && b != 0x7f && (valid || b <= 0x7e) && b != '\\' {
+                    if end - i >= 32 {
+                        let v = std.simd.u8x32.load(s, i)
+                        let high = if valid { v == 0x7f } else { v >= 0x7f }
+                        let hits = ((v < 0x21) | high | (v == '\\')).bitmask()
+                        i += hits.trailing_zeros().to_u64()
+                    } else { i += 1 }
+                    continue
+                }
+                if b >= 0x80 {
+                    let (_, n, ok) = decode_utf8(s[i..])
+                    if ok { i += n; continue }
+                }
+                if start < i { w.push_bytes(s[start..i]) }
+                escape_one(mut w, b)
+                i += 1
+                start = i
+            }
+            w.push_bytes(s[start..i])
+        }
+    }
+}
+
+priv fn hex_digit(b: u8) -> u8 {
+    if b >= '0' && b <= '9' { return b - '0' }
+    let lower = b | 32
+    if lower >= 'a' && lower <= 'f' { return lower - 'a' + 10 }
+    255
+}
+
+/// Decode \0, \n, \t, \r, \\, and \xHH. Unknown or partial escapes
+/// preserve all bytes consumed while attempting to parse them.
+pub fn unescape_bytes(s: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    unescape_bytes_into(s, mut out)
+    out
+}
+
+/// Append decoded bytes, preserving any existing bytes in out.
+pub fn unescape_bytes_into(s: [u8], mut out: std.bytes.Bytes) {
+    let i: u64 = 0
+    while i < s.len() {
+        let start = i + first_byte(s[i..], '\\')
+        if s.len() - start < 2 { out.push_bytes(s[i..]); break }
+        out.push_bytes(s[i..start])
+        i = start + 2
+        match s[start + 1] {
+            '0' => out.push_byte(0)
+            't' => out.push_byte('\t')
+            'r' => out.push_byte('\r')
+            'n' => out.push_byte('\n')
+            '\\' => out.push_byte('\\')
+            'x' => {
+                if i < s.len() {
+                    let hi = hex_digit(s[i])
+                    i += 1
+                    if hi < 16 && i < s.len() {
+                        let lo = hex_digit(s[i])
+                        i += 1
+                        if lo < 16 { out.push_byte((hi << 4) | lo); continue }
+                    }
+                }
+                out.push_bytes(s[start..i])
+            }
+            _ => out.push_bytes(s[start..i])
+        }
+    }
+}

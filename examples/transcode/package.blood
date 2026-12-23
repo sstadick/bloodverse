@@ -1,0 +1,12 @@
+Package {
+    name: "transcode"
+    entry: "transcode.main"
+    caps: [.Env, .Fs, .Stdio, .Scheduler]
+    deps: [
+        Dep { name: "seqair", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "bstr" }
+        Dep { name: "bgzf", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "io", caps: [.Fs, .Stdio] }
+        Dep { name: "deflate" }
+    ]
+}

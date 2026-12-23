@@ -1,0 +1,44 @@
+namespace perbase
+
+priv linear enum Output {
+    Plain(io.Writer)
+    Compressed(bgzf.Writer)
+    Writing
+}
+
+// A matched enum payload is borrowed read-only in Blood 0.0.19. Move
+// the writer out temporarily and restore it before propagating an error,
+// so the caller can always abort the same staged destination.
+priv fn send(mut sink: Output, data: [u8]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
+    fails { std.sys.IoError } {
+    match move std.mem.replace(mut sink, Output.Writing) {
+        .Plain(w) => {
+            let result = try w.write(data)
+            abort(std.mem.replace(mut sink, Output.Plain(w)))
+            let _ = result?
+        }
+        .Compressed(w) => {
+            let result = try w.write(data)
+            abort(std.mem.replace(mut sink, Output.Compressed(w)))
+            let _ = result?
+        }
+        .Writing => assert false
+    }
+}
+
+priv fn abort(move sink: Output) needs { std.sys.Fs } {
+    match move sink {
+        .Plain(w) => w.abort()
+        .Compressed(w) => w.abort()
+        .Writing => ()
+    }
+}
+
+priv fn close(move sink: Output) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
+    fails { std.sys.IoError } {
+    match move sink {
+        .Plain(w) => w.close()?
+        .Compressed(w) => w.close()?
+        .Writing => assert false
+    }
+}

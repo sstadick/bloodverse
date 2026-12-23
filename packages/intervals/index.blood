@@ -1,0 +1,103 @@
+namespace intervals
+
+priv const BLOCK: u64 = 32
+
+/// Immutable interval index. A binary tree of maximum ends skips groups
+/// of sorted records, even when a long interval spans many short ones.
+pub struct Index {
+    priv values: Vec<Interval>
+    priv maxima: Vec<u64>
+}
+
+priv fn order(mut values: Vec<Interval>) {
+    let kept: u64 = 0
+    for i in 0..values.len() {
+        let x = values[i]
+        if x.begin < x.end {
+            values[kept] = x
+            kept += 1
+        }
+    }
+    values.truncate(kept)
+    let data = values.slice_mut(0, kept)
+    sort(mut data)
+}
+
+/// Take ownership, drop empty intervals, sort and build the block index.
+pub fn Index.build(move values: Vec<Interval>) -> Index {
+    order(mut values)
+    let data = values.view_of()
+    let kept = data.len()
+    let leaves: u64 = 1
+    while leaves * BLOCK < kept { leaves *= 2 }
+    let maxima = Vec.filled<u64>(leaves * 2, 0)
+    for i in 0..kept {
+        let node = leaves + i / BLOCK
+        let x = data[i]
+        maxima[node] = std.num.max(maxima[node], key(x.sequence, x.end))
+    }
+    let node = leaves
+    while node > 1 {
+        node -= 1
+        maxima[node] = std.num.max(maxima[node * 2], maxima[node * 2 + 1])
+    }
+    Index { values, maxima }
+}
+
+/// Borrow the ordered, nonempty intervals, preserving all tags.
+pub fn Index.items(index: Index) -> [Interval] { index.values.view_of() }
+
+/// Allocation-free overlap cursor borrowing the index.
+@derive(Copy)
+pub struct Hits {
+    priv data: [Interval]
+    priv maxima: [u64]
+    priv query: Interval
+    priv at: u64
+}
+
+/// Start an ordered query over [begin, end). Empty ranges yield nothing.
+pub fn Index.find(index: Index, sequence: u32, begin: u32, end: u32) -> Hits {
+    Hits { data: index.items(), maxima: index.maxima.view_of(),
+        query: Interval { sequence, begin, end }, at: if begin < end { 0 } else { index.values.len() } }
+}
+
+// Climb past excluded left siblings. The first subtree whose maximum
+// reaches the search then descends to its leftmost possible block.
+priv fn skip(maxima: [u64], from_block: u64, after: u64) -> u64 {
+    let leaves = maxima.len() / 2
+    let node = leaves + from_block
+    loop {
+        while (node & 1) == 0 { node >>= 1 }
+        if maxima[node] > after {
+            while node < leaves {
+                node *= 2
+                if maxima[node] <= after { node += 1 }
+            }
+            return (node - leaves) * BLOCK
+        }
+        node += 1
+        if (node & (node - 1)) == 0 { return leaves * BLOCK }
+    }
+}
+
+/// Return the next overlapping span. Repeated calls after exhaustion return None.
+pub fn Hits.next(mut hits: Hits) -> Option<Interval> {
+    let q = hits.query
+    let lower = key(q.sequence, q.begin)
+    let upper = key(q.sequence, q.end)
+    while hits.at < hits.data.len() {
+        if hits.at % BLOCK == 0 {
+            let block = hits.at / BLOCK
+            if hits.maxima[hits.maxima.len() / 2 + block] <= lower {
+                hits.at = skip(hits.maxima, block, lower)
+                if hits.at >= hits.data.len() { break }
+            }
+        }
+        let x = hits.data[hits.at]
+        if key(x.sequence, x.begin) >= upper { hits.at = hits.data.len(); break }
+        hits.at += 1
+        if key(x.sequence, x.end) > lower { return .Some(x) }
+    }
+    .None
+}

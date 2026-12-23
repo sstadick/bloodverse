@@ -1,0 +1,24 @@
+namespace faidx
+
+test "five and six column indexes, CRLF, empty sequences and lookup by exact bytes" {
+    let i = parse("first\t11\t12\t10\t12\r\nnext\t1\t47\t1\t2\t52\r\nempty\t0\t63\t0\t0")?
+    assert i.len() == 3 && i.reference_id("first") is .Some(0)
+    assert i.reference_id("first2").is_none() && i.reference_id("NEXT").is_none()
+    assert bstr.equal(i.name(1), "next")
+    assert i.entry(1).quality is .Some(52) && i.entry(0).quality.is_none()
+    assert i.entry(2).length == 0 && i.entry(0).line_width == 12
+}
+
+test "reject ambiguity and impossible file addresses during parsing" {
+    for bad in [
+        "", "x", "x\t1\t3\t2", "\t1\t3\t1\t2", "a b\t2\t3\t2\t3",
+        "x\t11\t3\t10\t10", "x\t1\t3\t10\t9", "x\t1\t3\t10\t13", "x\t1\t3\t0\t1",
+        "x\t1\t-1\t1\t1", "x\t18446744073709551615\t3\t1\t2", "x\t1\t3\t1\t2\t\t",
+        "x\t1\t3\t1\t2\t9223372036854775807", "x\t1\t3\t1\t2\nx\t1\t8\t1\t2"
+    ] {
+        let result = try parse("$bad\n")
+        assert result is .Err(Error.Index)
+    }
+    let invalid = try parse(b"\xff\t0\t3\t0\t0\n")
+    assert invalid is .Err(Error.Index)
+}

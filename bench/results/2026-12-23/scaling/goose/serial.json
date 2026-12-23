@@ -1,0 +1,150 @@
+{
+  "config": {
+    "command": "merge-adjacent",
+    "input": {
+      "bytes": 551523443,
+      "sha256": "825dd615bcba2d4e841e46e775a7b4a9ab75d146ddfb15f8b10a1956e5d20012"
+    },
+    "flags": {
+      "1": []
+    },
+    "extra": {
+      "Blood": [],
+      "Rust": [],
+      "Goose": []
+    },
+    "rounds": 3,
+    "expected_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c",
+    "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+    "blood_threads": null,
+    "executables": {
+      "Blood": "ec2ef485ed3f181f7c1f06bc81dfffb25312786b7fb4c31fafcecec05225bb67",
+      "Rust": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+      "Goose": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259"
+    },
+    "driver_sha256": "579d3b0aa038760adfc46b3f2d22e72f106745b09dfe1d4a67dec123eadd80ce",
+    "filesystem": "tmpfs"
+  },
+  "start_utc": "2026-12-23T08:30:35.245268+00:00",
+  "runs": [
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "Blood",
+      "wall_ns": 892649428,
+      "user_s": 0.57,
+      "system_s": 0.31,
+      "max_rss_kib": 2816,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "Rust",
+      "wall_ns": 4408219078,
+      "user_s": 4.02,
+      "system_s": 0.37,
+      "max_rss_kib": 4096,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "Goose",
+      "wall_ns": 4069725792,
+      "user_s": 3.74,
+      "system_s": 0.32,
+      "max_rss_kib": 2560,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "Rust",
+      "wall_ns": 4437680169,
+      "user_s": 4.09,
+      "system_s": 0.33,
+      "max_rss_kib": 4096,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "Goose",
+      "wall_ns": 4065980016,
+      "user_s": 3.72,
+      "system_s": 0.33,
+      "max_rss_kib": 2560,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "Blood",
+      "wall_ns": 895258772,
+      "user_s": 0.57,
+      "system_s": 0.31,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "Goose",
+      "wall_ns": 4085368469,
+      "user_s": 3.76,
+      "system_s": 0.32,
+      "max_rss_kib": 2560,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "Blood",
+      "wall_ns": 894743442,
+      "user_s": 0.56,
+      "system_s": 0.32,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "Rust",
+      "wall_ns": 4405330948,
+      "user_s": 4.04,
+      "system_s": 0.36,
+      "max_rss_kib": 4096,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    }
+  ]
+}

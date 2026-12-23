@@ -1,0 +1,100 @@
+namespace pileup
+
+// Positions before the next sorted start can no longer receive reads.
+// Compact each slab in input order. No temporary alignment is allocated.
+priv fn keep_active(mut s: Store, next: u32) {
+    let count: u64 = 0
+    let names: u64 = 0
+    let packed: u64 = 0
+    let qualities: u64 = 0
+    let ops: u64 = 0
+    for i in 0..s.len() {
+        let r = s.reads[i]
+        if r.end <= next { continue }
+        let n = r.name_len.to_u64()
+        let q = r.seq_len.to_u64()
+        let b = (q + 1) / 2
+        let w = (r.cigar_end - r.cigar).to_u64()
+        s.names.copy_within(names, r.name.to_u64(), n)
+        s.bases.copy_within(packed, r.packed.to_u64(), b)
+        if s.keep_qualities { s.qualities.copy_within(qualities, r.quality.to_u64(), q) }
+        s.cigars.copy_within(ops, r.cigar.to_u64(), w)
+        r.name = names.to_u32()
+        r.packed = packed.to_u32()
+        r.quality = qualities.to_u32()
+        r.cigar = ops.to_u32()
+        r.cigar_end = (ops + w).to_u32()
+        s.reads[count] = r
+        count += 1
+        names += n
+        packed += b
+        qualities += q
+        ops += w
+    }
+    s.reads.truncate(count)
+    s.names.truncate(names)
+    s.bases.truncate(packed)
+    if s.keep_qualities { s.qualities.truncate(qualities) }
+    s.positions = qualities
+    s.cigars.truncate(ops)
+    if count == 0 { s.tid = -1 }
+}
+
+/// Stream sorted records as consecutive nonoverlapping regions with
+/// borrowed stores. Each store includes records crossing its left edge.
+/// Read IDs are local to the callback. Reset after an error.
+pub struct Batches {
+    priv store: Store
+    priv admit: Admission
+    priv target: u64
+    priv threshold: u64 = 0
+    priv begin: u32 = 0
+    priv end: u32 = 0
+    priv finished: bool = true
+}
+
+/// Configure a region-wide depth limit, a region-wide payload limit and
+/// a target number of new logical payload bytes between callbacks. The
+/// target is advisory because all reads overlapping a position must fit.
+/// Set keep_qualities to false for the same projection as Store.new.
+pub fn Batches.new(limit: u32, max_bytes: u32, target: u32, keep_qualities: bool = true) -> Batches {
+    Batches { store: Store.new(max_bytes, keep_qualities), admit: admission(limit, max_bytes),
+        target: std.num.max(target, 1).to_u64() }
+}
+
+/// Start a zero-based half-open region. Requires begin <= end.
+pub fn Batches.reset(mut b: Batches, begin: u32, end: u32) {
+    assert begin <= end
+    b.store.clear()
+    restart(mut b.admit)
+    b.threshold = b.target
+    b.begin = begin
+    b.end = end
+    b.finished = false
+}
+
+/// Retain the next admitted alignment and emit any completed batch.
+/// Returns true if the alignment contributes to the requested region.
+pub fn Batches.push(mut b: Batches, rec: seqair.Record, visit: (Store, u32, u32) -> () fails E)
+    -> bool fails { Error, E } {
+    assert !b.finished
+    if !consider(mut b.admit, rec, b.begin, b.end)? || rec.reference_len == 0 { return false }
+    let pos = rec.pos.to_u32()
+    if pos > b.begin && b.store.payload_bytes() >= b.threshold {
+        visit(b.store, b.begin, pos)?
+        keep_active(mut b.store, pos)
+        b.begin = pos
+        // Wait for at least as much new data as we just moved. This
+        // prevents dense or long overlaps from causing repeated copies.
+        let live = b.store.payload_bytes()
+        b.threshold = live + std.num.max(b.target, live)
+    }
+    b.store.push(rec)?
+}
+
+/// Emit the final batch, including an empty store if there are no rows.
+pub fn Batches.finish(mut b: Batches, visit: (Store, u32, u32) -> () fails E) fails E {
+    assert !b.finished
+    visit(b.store, b.begin, b.end)?
+    b.finished = true
+}

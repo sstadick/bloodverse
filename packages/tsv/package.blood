@@ -1,0 +1,9 @@
+Package {
+    name: "tsv"
+    caps: [.Fs, .Stdio]
+    test_caps: [.Env]
+    deps: [
+        Dep { name: "io", caps: [.Fs, .Stdio], source: .Path { path: "../io" } }
+        Dep { name: "bstr", source: .Path { path: "../bstr" } }
+    ]
+}

@@ -1,0 +1,167 @@
+namespace seqair
+
+// SAM integers and array elements have different allowed ranges.
+// An explicit sign is valid on signed values. Unsigned arrays reject -0.
+priv fn signed_value(text: [u8], low: i64, high: i64) -> i64 fails { Error } {
+    let negative = text.len() > 0 && text[0] == '-'
+    let start = if negative { 1u64 } else { 0u64 }
+    if negative && (low >= 0 || text.len() == 1 || text[1] == '+') { fail Error.Auxiliary }
+    let mag = bstr.parse_u64(text[start..]) catch { _ => fail Error.Auxiliary }
+    if mag > (if negative { -low } else { high }).to_u64() { fail Error.Auxiliary }
+    if negative { -mag.to_i64() } else { mag.to_i64() }
+}
+
+@inline
+priv fn put_int(mut out: Vec<u8>, kind: u8, n: i64) {
+    match kind {
+        'c' | 'C' => out.push(n.to_u8())
+        's' | 'S' => out.push_u16_le(n.to_u16())
+        _ => out.push_u32_le(n.to_u32())
+    }
+}
+
+priv fn put_element(mut out: Vec<u8>, kind: u8, value: [u8]) fails { Error } {
+    if kind == 'f' {
+        let x = std.num.parse_f32_bytes(value) catch { _ => fail Error.Auxiliary }
+        out.push_u32_le(x.to_bits())
+    } else if kind == 'd' {
+        let x = std.num.parse_f64_bytes(value) catch { _ => fail Error.Auxiliary }
+        out.push_u64_le(x.to_bits())
+    } else {
+        let n = match kind {
+            'c' => signed_value(value, -128, 127)?
+            'C' => signed_value(value, 0, 255)?
+            's' => signed_value(value, -32768, 32767)?
+            'S' => signed_value(value, 0, 65535)?
+            'i' => signed_value(value, -2147483648, 2147483647)?
+            'I' => signed_value(value, 0, 4294967295)?
+            _ => fail Error.Auxiliary
+        }
+        put_int(mut out, kind, n)
+    }
+}
+
+@inline
+priv fn alpha(c: u8) -> bool { (c | 32) >= 'a' && (c | 32) <= 'z' }
+
+priv fn check_hex(value: [u8]) fails { Error } {
+    if (value.len() & 1) != 0 { fail Error.Auxiliary }
+    for ch in value {
+        if (ch < '0' || ch > '9') && ((ch | 32) < 'a' || (ch | 32) > 'f') { fail Error.Auxiliary }
+    }
+}
+
+priv fn parse_tag(mut out: Vec<u8>, field: [u8]) fails { Error } {
+    if field.len() < 5 || field[2] != ':' || field[4] != ':' ||
+        !alpha(field[0]) || (!alpha(field[1]) && (field[1] < '0' || field[1] > '9')) {
+        fail Error.Auxiliary
+    }
+    let value = field[5..]
+    let kind = field[3]
+    out.push(field[0])
+    out.push(field[1])
+    match kind {
+        'A' => {
+            if value.len() != 1 || value[0] < 33 || value[0] > 126 { fail Error.Auxiliary }
+            out.push('A')
+            out.push(value[0])
+        }
+        'Z' | 'H' => {
+            if kind == 'H' { check_hex(value)? }
+            if bstr.find_byte(value, '\r') >= 0 || bstr.find_byte(value, '\n') >= 0 { fail Error.Auxiliary }
+            out.push(kind)
+            out.push_bytes(value)
+            out.push(0)
+        }
+        'i' | 'I' => {
+            let n = signed_value(value, -2147483648, 4294967295)?
+            let code: u8 = if n < 0 {
+                if n >= -128 { 'c' } else if n >= -32768 { 's' } else { 'i' }
+            } else {
+                if n <= 255 { 'C' } else if n <= 65535 { 'S' } else { 'I' }
+            }
+            out.push(code)
+            put_int(mut out, code, n)
+        }
+        'f' | 'd' => { out.push(kind); put_element(mut out, kind, value)? }
+        'B' => {
+            if value.len() == 0 || width(value[0]) == 0 || (value.len() > 1 && value[1] != ',') {
+                fail Error.Auxiliary
+            }
+            out.push('B')
+            out.push(value[0])
+            let count_at = out.len()
+            out.push_u32_le(0)
+            let start: u64 = 2
+            let count: u32 = 0
+            while start <= value.len() {
+                let comma = bstr.find_byte(value[start..], ',')
+                let end = if comma < 0 { value.len() } else { start + comma.to_u64() }
+                put_element(mut out, value[0], value[start..end])?
+                count += 1
+                start = end + 1
+            }
+            out.put_u32_le(count_at, count)
+        }
+        _ => fail Error.Auxiliary
+    }
+}
+
+priv fn format_element(mut out: Vec<u8>, kind: u8, s: [u8], at: u64) fails { Error } {
+    match kind {
+        'c' => out.push_i64(s[at].to_i8().to_i64())
+        'C' => out.push_u64(s[at].to_u64())
+        's' => out.push_i64(std.bytes.load_i16_le(s, at).to_i64())
+        'S' => out.push_u64(std.bytes.load_u16_le(s, at).to_u64())
+        'i' => out.push_i64(std.bytes.load_i32_le(s, at).to_i64())
+        'I' => out.push_u64(std.bytes.load_u32_le(s, at).to_u64())
+        'f' | 'd' => {
+            let tmp: str = ""
+            if kind == 'f' {
+                std.text.push_f32_shortest(mut tmp, std.f32.from_bits(std.bytes.load_u32_le(s, at)))
+            } else { std.text.push_f64_shortest(mut tmp, std.f64.from_bits(std.bytes.load_u64_le(s, at))) }
+            out.push_bytes(tmp)
+        }
+        _ => fail Error.Auxiliary
+    }
+}
+
+priv fn format_tags(mut out: Vec<u8>, r: Record) fails { Error } {
+    let fields = r.aux_fields()
+    while fields.next() is .Some(f) {
+        if !f.valid_name() { fail Error.Auxiliary }
+        let kind = f.kind
+        let s = f.data
+        out.push('\t')
+        out.push_bytes(f.name)
+        out.push(':')
+        out.push(if kind == 'c' || kind == 'C' || kind == 's' || kind == 'S' || kind == 'I' { 'i' } else { kind })
+        out.push(':')
+        match kind {
+            'Z' | 'H' => {
+                let v = s[..s.len() - 1]
+                if kind == 'H' { check_hex(v)? }
+                if bstr.find_byte(v, '\t') >= 0 || bstr.find_byte(v, '\r') >= 0 || bstr.find_byte(v, '\n') >= 0 {
+                    fail Error.Auxiliary
+                }
+                out.push_bytes(v)
+            }
+            'A' => {
+                if s[0] < 33 || s[0] > 126 { fail Error.Auxiliary }
+                out.push(s[0])
+            }
+            'B' => {
+                let element = s[0]
+                let count = std.bytes.load_u32_le(s, 1).to_u64()
+                out.push(element)
+                let at: u64 = 5
+                for i in 0..count {
+                    out.push(',')
+                    format_element(mut out, element, s, at)?
+                    at += width(element)
+                }
+            }
+            _ => format_element(mut out, kind, s, 0)?
+        }
+    }
+}

@@ -1,0 +1,196 @@
+namespace bgzf
+
+@derive(Copy)
+priv struct Span {
+    priv address: u64
+    priv begin: u64
+}
+
+/// Seekable BGZF decoder. A borrowed buffer stays valid until the next
+/// mutating call. Lookahead may span several independently verified blocks.
+pub linear struct Reader {
+    priv source: io.Reader
+    priv codec: deflate.Decompressor
+    priv data: Vec<u8>
+    priv spans: Vec<Span>
+    priv base: u64 = 0
+    priv start: u64 = 0
+    priv eof: bool = false
+    priv marker: bool = false
+    priv indexing: bool = false
+    priv index: Vec<Span>
+}
+
+/// Open a BGZF file. Block validation occurs as data is requested.
+pub fn Reader.open(path: str) -> Reader needs { std.sys.Fs } fails { std.sys.IoError } {
+    let source = io.Reader.open(path)?
+    Reader.new(move source)
+}
+
+/// Decode a buffered source, taking ownership.
+pub fn Reader.new(move source: io.Reader) -> Reader {
+    Reader { source, codec: deflate.Decompressor.new(),
+        data: Vec.with_capacity<u8>(MAX_BLOCK), spans: Vec.with_capacity<Span>(2), index: [] }
+}
+
+/// Close the source and release decode tables.
+pub fn Reader.close_quiet(move r: Reader) needs { std.sys.Fs } {
+    let Reader { source, codec: _, data: _, spans: _, base: _, start: _, eof: _, marker: _, indexing: _, index: _ } = move r
+    source.close_quiet()
+}
+
+/// Whether the most recently decoded member was the standard EOF marker.
+/// Read to physical EOF before using this as a completeness check.
+pub fn Reader.has_eof_marker(r: Reader) -> bool { r.marker }
+
+/// Address of the next unread byte. Pass the result to seek unchanged.
+@inline(always)
+pub fn Reader.tell(r: Reader) -> u64 {
+    if r.start == r.data.len() { return r.source.position() << 16 }
+    let pos = r.base + r.start
+    let i = r.spans.len()
+    while i > 0 {
+        i -= 1
+        let span = r.spans[i]
+        if span.begin <= pos { return (span.address << 16) | (pos - span.begin) }
+    }
+    assert false
+    0
+}
+
+// Keep only the spans that still have unread data. Absolute decoded
+// positions let a partial first block retain its virtual offset.
+priv fn compact(mut r: Reader) {
+    // A sliding peek window must not move the whole window for each byte.
+    if r.start == 0 || r.start < r.data.len() - r.start { return }
+    r.base += r.start
+    if r.start == r.data.len() {
+        r.data.clear()
+        r.spans.clear()
+    } else {
+        r.data.consume(r.start)
+        let i: u64 = 0
+        while i + 1 < r.spans.len() && r.spans[i + 1].begin <= r.base { i += 1 }
+        let left = r.spans.len() - i
+        if i >= left {
+            r.spans.copy_within(0, i, left)
+            r.spans.truncate(left)
+        }
+    }
+    r.start = 0
+}
+
+priv fn read_block(mut r: Reader) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Error } {
+    let address = r.source.position()
+    let pre = r.source.peek(12)?
+    if pre.len() == 0 { r.eof = true; return }
+    if pre.len() < 12 { fail Error.Truncated }
+    if !std.bytes.starts_with(pre, b"\x1f\x8b\x08\x04") { fail Error.Header }
+    let header = 12 + std.bytes.load_u16_le(pre, 10).to_u64()
+    if header < 18 || header > MAX_BLOCK - 10 { fail Error.Header }
+    let extra = r.source.peek(header)?
+    if extra.len() < header { fail Error.Truncated }
+    let bytes = block_length(extra)?
+    if address > MAX_ADDRESS - bytes { fail Error.InvalidOffset }
+    let frame = r.source.peek(bytes)?
+    if frame.len() != bytes { fail Error.Truncated }
+    let begin = r.data.len()
+    decode_block(mut r.codec, frame, header, mut r.data)?
+    if r.data.len() > begin { r.spans.push(Span { address, begin: r.base + begin }) }
+    r.marker = frame.len() == EOF_BLOCK.len() && std.bytes.eq(frame, EOF_BLOCK)
+    if r.indexing && address != 0 { r.index.push(Span { address, begin: r.base + begin }) }
+    r.source.consume(bytes)
+}
+
+/// Seek to a BGZF virtual offset in a file. Reject any offset beyond
+/// the block's decoded size, or an address past physical EOF.
+pub fn Reader.seek(mut r: Reader, offset: u64)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Error } {
+    if r.indexing { fail Error.InvalidOffset }
+    let address = block_address(offset)
+    let within = block_offset(offset)
+    // Adjacent index queries often point into the same block. Reuse its
+    // validated suffix when lookahead has not compacted those bytes away.
+    if !r.eof && !r.marker && r.spans.len() != 0 {
+        let last = r.spans[r.spans.len() - 1]
+        if last.address == address && last.begin + within >= r.base {
+            let at = last.begin + within - r.base
+            if at > r.data.len() { fail Error.InvalidOffset }
+            // Preserve the file-only seek contract, including on stdin.
+            r.source.seek(r.source.position())?
+            r.start = at
+            return
+        }
+    }
+    r.source.seek(address)?
+    r.data.clear()
+    r.spans.clear()
+    r.start = 0
+    r.base = 0
+    r.eof = false
+    r.marker = false
+    read_block(mut r)?
+    if within > r.data.len() || (r.eof && address > r.source.size()?) { fail Error.InvalidOffset }
+    r.start = within
+}
+
+/// Borrow only the already decoded bytes without performing I/O.
+@inline(always)
+pub fn Reader.buffer(r: Reader) -> [u8] { r.data.view_of()[r.start..] }
+
+/// Discard n bytes of the current buffer.
+@inline(always)
+pub fn Reader.consume(mut r: Reader, n: u64) {
+    assert n <= r.data.len() - r.start
+    r.start += n
+}
+
+/// Borrow up to n bytes without advancing, decoding more blocks as needed.
+pub fn Reader.peek(mut r: Reader, n: u64) -> [u8]
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Error } {
+    if !r.eof && r.data.len() - r.start < n {
+        compact(mut r)
+        while !r.eof && r.data.len() - r.start < n { read_block(mut r)? }
+    }
+    let count = std.num.min(n, r.data.len() - r.start)
+    r.data.view_of()[r.start..r.start + count]
+}
+
+/// Return the available bytes, refilling if necessary. Empty means EOF.
+/// Empty members in the middle of a stream never hide later records.
+pub fn Reader.fill_buf(mut r: Reader) -> [u8]
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Error } {
+    if r.start == r.data.len() { let _ = r.peek(1)? }
+    r.buffer()
+}
+
+/// Append up to n decoded bytes. A short result indicates end of stream.
+pub fn Reader.read_bytes(mut r: Reader, mut out: std.bytes.Bytes, n: u64) -> u64
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Error } {
+    let got: u64 = 0
+    while got < n {
+        let s = r.fill_buf()?
+        if s.len() == 0 { break }
+        let take = std.num.min(n - got, s.len())
+        out.push_bytes(s[..take])
+        r.consume(take)
+        got += take
+    }
+    got
+}
+
+impl io.BufRead for Reader {
+    @inline
+    fn unread(r: Self) -> [u8] { r.buffer() }
+    @inline
+    fn advance(mut r: Self, count: u64) { r.consume(count) }
+}
+
+/// Borrow the buffered suffix only when all its bytes precede the
+/// exclusive virtual offset. An empty slice asks the caller to use the
+/// ordinary record reader, which can handle a boundary or refill.
+@inline(always)
+pub fn Reader.buffer_before(r: Reader, end: u64) -> [u8] {
+    if (r.source.position() << 16) <= end { return r.buffer() }
+    r.buffer()[..0]
+}

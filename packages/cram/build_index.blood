@@ -1,0 +1,90 @@
+namespace cram
+
+// Coordinate order continues across slices and containers. -2 means
+// that we have not seen a record yet, -1 is the final unplaced group.
+@derive(Copy)
+priv struct Order {
+    priv tid: i32 = -2
+    priv pos: i32 = -1
+    priv entries: u64 = 0
+}
+
+priv fn advance(mut order: Order, tid: i32, pos: i32) fails { Error } {
+    if tid >= 0 {
+        if pos < 0 { fail Error.Invalid }
+        if order.tid == -1 || tid < order.tid || (tid == order.tid && pos < order.pos) { fail Error.Unsorted }
+    }
+    order.tid = tid
+    order.pos = pos
+}
+
+priv fn emit_entry(mut out: Vec<u8>, mut order: Order, first: u64, end: u64, loc: Location) fails { Error } {
+    if order.entries >= MAX_DATA / 48 || out.len() > MAX_DATA - 128 { fail Error.Limit }
+    out.push_i64(order.tid.to_i64())
+    out.push('\t')
+    out.push_u64(if order.tid < 0 { 0 } else { first + 1 })
+    out.push('\t')
+    out.push_u64(end - first)
+    out.push('\t')
+    out.push_u64(loc.container)
+    out.push('\t')
+    out.push_u64(loc.offset)
+    out.push('\t')
+    out.push_u64(loc.bytes)
+    out.push('\n')
+    order.entries += 1
+}
+
+// Decode positions and feature lengths without fetching a reference,
+// resolving mates or building packed records. Multi-reference slices
+// contribute a separate extent for each reference at the same location.
+priv fn index_slice(mut s: State, payload: [u8], refs: u64, index: u64, mut order: Order, mut out: Vec<u8>)
+    needs { cramcodecs.External } fails { Error } {
+    let (slice, _) = decode_parts(mut s, payload, index)?
+    if slice.count > s.expected { fail Error.Invalid }
+    s.expected -= slice.count
+    let offset = s.info.landmarks[index]
+    let loc = Location { container: s.info.address, offset, bytes: slice_end(s.info, index) - offset }
+    let prev = slice.start
+    let first: u64 = 0
+    let end: u64 = 0
+    for i in 0..slice.count {
+        let p = begin_record(s.map, mut s.blocks, slice, mut prev, i, refs, mut s.x)?
+        let (span, _) = finish_record(s.map, mut s.blocks, p, mut s.x, b"", 0, true, s.groups)?
+        let tid = p.row.tid
+        let pos = p.row.pos
+        let start = if tid < 0 || pos < 0 { 0u64 } else { pos.to_u64() }
+        if i == 0 || tid != order.tid {
+            if i != 0 { emit_entry(mut out, mut order, first, end, loc)? }
+            first = start
+            end = start
+        }
+        advance(mut order, tid, pos)?
+        if tid >= 0 {
+            if span > 4294967295 - start { fail Error.InvalidRegion }
+            end = std.num.max(end, start + std.num.max(1u64, span))
+        }
+    }
+    if slice.count != 0 { emit_entry(mut out, mut order, first, end, loc)? }
+}
+
+/// Replace out with plain CRAI text for a coordinate-sorted CRAM file.
+/// Walks the file once, checks block CRCs and requires no FASTA. A
+/// failure clears the output. Compress with gzip or BGZF for a sidecar.
+pub fn build_index(path: str, mut out: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External }
+    fails { std.sys.IoError, bgzf.Error, Error } {
+    out.clear()
+    errdefer out.clear()
+    let (header, r) = Reader.open(path, "", .Spans)?.into_parts()
+    defer r.close_quiet()
+    let order = Order {}
+    loop {
+        prepare(mut r)?
+        if r.state.info.eof { break }
+        for i in 0..r.state.info.landmarks.len() {
+            index_slice(mut r.state, r.input.buffer(), header.len(), i, mut order, mut out)?
+        }
+        if r.state.expected != 0 { fail Error.Invalid }
+        r.input.consume(r.state.info.length)
+    }
+}

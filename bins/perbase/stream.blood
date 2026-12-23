@@ -1,0 +1,87 @@
+namespace perbase
+
+@inline
+priv fn as_counts(s: pileup.Summary) -> Counts {
+    let row = Counts {}
+    row.values[0] = s.depth()
+    for i in 0..5 { row.values[i + 1] = s.bases[i].to_u64() }
+    row.values[12] = s.insertions.to_u64()
+    row.values[13] = s.deletions.to_u64()
+    row.values[14] = s.skips.to_u64()
+    row.values[15] = s.failed.to_u64()
+    row.values[16] = s.resolved.to_u64()
+    row
+}
+
+priv fn consume_reads(header: seqair.Header, o: Options, mut counter: pileup.Counter, mut reader: alignments.Records, mut cursor: alignments.Cursor,
+    visit: (u32, pileup.Summary) -> () fails E)
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error, pileup.Error, E } {
+    while reader.next_in(header, mut cursor)? is .Some(rec) {
+        let _ = counter.push(rec, passes(o, rec), o.baseq, visit)?
+    }
+    counter.finish(visit)?
+}
+
+// Avoid fetching an optional reference for an empty region. The first
+// record cannot close a nonempty page, so it needs no output context.
+priv fn prime(header: seqair.Header, o: Options, mut d: Depth, mut reader: alignments.Records)
+    -> bool needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error, pileup.Error } {
+    while reader.next_in(header, mut d.cursor)? is .Some(rec) {
+        if (rec.flags & 4) != 0 { continue }
+        if o.mate { let _ = d.batch.push(rec, { _, _, _ => assert false })? }
+        else { let _ = d.summary.push(rec, passes(o, rec), o.baseq, { _, _ => assert false })? }
+        return true
+    }
+    false
+}
+
+priv fn stream_bases(mut d: Depth, o: Options, header: seqair.Header, mut reader: alignments.Records, index: alignments.Index,
+    mut ref: Reference, job: intervals.Interval, write: (mut std.bytes.Bytes) -> () fails E)
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error, pileup.Error, Problem, E } {
+    reader.fetch(header, index, mut d.cursor, job.sequence, job.begin, job.end)?
+    if o.mate { d.batch.reset(job.begin, job.end) }
+    else { d.summary.reset(job.begin, job.end) }
+    if !o.zeros && !o.reference.is_empty() && !prime(header, o, mut d, mut reader)? { return }
+    let sequence: [u8] = if o.reference.is_empty() { b"" } else {
+        bases(mut d.cache, mut ref, header.name(job.sequence.to_u64()), job, o.cache)?
+    }
+    if o.mate {
+        emit_batches(header, o, mut d.batch, mut reader, mut d.cursor, mut d.summary, mut d.scratch, mut d.groups, job, d.name,
+            sequence, mut d.text, mut d.started, write)?
+    } else {
+        emit_summaries(header, o, mut d.summary, mut reader, mut d.cursor, job, d.name, sequence, mut d.text, mut d.started, write)?
+    }
+}
+
+priv fn emit_summaries(header: seqair.Header, o: Options, mut counter: pileup.Counter, mut reader: alignments.Records, mut cursor: alignments.Cursor,
+    job: intervals.Interval, name: [u8], sequence: [u8], mut text: std.bytes.Bytes, mut started: bool,
+    write: (mut std.bytes.Bytes) -> () fails E) needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External }
+    fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error, pileup.Error, E } {
+    let next = job.begin
+    let near = (o.max_depth - o.max_depth / 100).to_u64()
+    consume_reads(header, o, mut counter, mut reader, mut cursor, { pos, summary =>
+        write_column(o, job, name, sequence, pos, as_counts(summary), summary.raw_depth() > near,
+            mut next, mut text, mut started, write)?
+    })?
+    if o.zeros { zero_rows(o, job, name, sequence, next, job.end, mut text, mut started, write)? }
+}
+
+priv fn consume_batches(header: seqair.Header, mut batch: pileup.Batches, mut reader: alignments.Records, mut cursor: alignments.Cursor,
+    visit: (pileup.Store, u32, u32) -> () fails E)
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error, pileup.Error, E } {
+    while reader.next_in(header, mut cursor)? is .Some(rec) { let _ = batch.push(rec, visit)? }
+    batch.finish(visit)?
+}
+
+priv fn emit_batches(header: seqair.Header, o: Options, mut batch: pileup.Batches, mut reader: alignments.Records, mut cursor: alignments.Cursor,
+    mut counter: pileup.Counter, mut scratch: pileup.Scratch, mut groups: Groups, job: intervals.Interval, name: [u8], sequence: [u8],
+    mut text: std.bytes.Bytes, mut started: bool, write: (mut std.bytes.Bytes) -> () fails E)
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error, pileup.Error, E } {
+    consume_batches(header, mut batch, mut reader, mut cursor, { store, begin, end =>
+        let window = intervals.Interval { sequence: job.sequence, begin, end }
+        let ref = if sequence.len() == 0 { b"" } else {
+            sequence[(begin - job.begin).to_u64()..(end - job.begin).to_u64()]
+        }
+        format_bases(o, window, store, mut counter, mut scratch, mut groups, name, ref, mut text, mut started, write)?
+    })?
+}

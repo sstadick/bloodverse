@@ -1,0 +1,203 @@
+namespace bstr
+
+/// Parse a complete unsigned decimal field, accepting one optional leading
+/// plus. Report the first invalid byte or an overflow. No whitespace is skipped.
+/// Up to 19 digits always fit in u64, so only longer inputs need overflow checks.
+@inline
+pub fn parse_u64(field: [u8]) -> u64 fails { std.Malformed, std.Overflow } {
+    if field.len() == 8 {
+        let word = std.bytes.load_u64_le(field, 0)
+        let digits = word.wrapping_sub(0x3030303030303030)
+        if ((word.wrapping_add(0x4646464646464646) | digits) & 0x8080808080808080) == 0 {
+            // Put one pair of digits in each even byte. Move
+            // the weighted sum of pairs 0 and 2, then 1 and 3, into the
+            // upper 32 bits. Their lower halves sum to at most 9,999.
+            let pairs = digits.wrapping_mul(10).wrapping_add(digits >> 8)
+            let even = (pairs & 0x000000ff000000ff).wrapping_mul((1000000u64 << 32) | 100)
+            let odd = ((pairs >> 16) & 0x000000ff000000ff).wrapping_mul((10000u64 << 32) | 1)
+            return even.wrapping_add(odd) >> 32
+        }
+    }
+    if field.len() == 1 {
+        let digit = field[0].wrapping_sub('0')
+        if digit <= 9 { return digit.to_u64() }
+    } else if field.len() == 2 {
+        let a = field[0].wrapping_sub('0')
+        let b = field[1].wrapping_sub('0')
+        if a <= 9 && b <= 9 { return (a * 10 + b).to_u64() }
+    }
+    // Slow or malformed fields still need exact offsets, optional plus
+    // handling and the full overflow check.
+    let start: u64 = if field.len() > 0 && field[0] == '+' { 1 } else { 0 }
+    if start == field.len() { fail std.Malformed { at: start } }
+    let value: u64 = 0
+    let fast = std.num.min(start + 19, field.len())
+    let offset = start
+    while fast - offset >= 4 {
+        let word = std.bytes.load_u32_le(field, offset)
+        let digits = word.wrapping_sub(0x30303030)
+        // A byte below '0' sets a high bit on subtraction. A byte above
+        // '9' sets one on addition or subtraction. Resume bytewise on
+        // failure to report the exact offset.
+        if ((word.wrapping_add(0x46464646) | digits) & 0x80808080) != 0 { break }
+        let pairs = (digits & 0x00ff00ff).wrapping_mul(10).wrapping_add((digits >> 8) & 0x00ff00ff)
+        let quad = (pairs & 0xffff).wrapping_mul(100).wrapping_add(pairs >> 16)
+        value = value.wrapping_mul(10000).wrapping_add(quad.to_u64())
+        offset += 4
+    }
+    for i in offset..fast {
+        let digit = field[i].wrapping_sub('0')
+        if digit > 9 { fail std.Malformed { at: i } }
+        value = value.wrapping_mul(10).wrapping_add(digit.to_u64())
+    }
+    for i in fast..field.len() {
+        let digit = field[i].wrapping_sub('0')
+        if digit > 9 { fail std.Malformed { at: i } }
+        if value > (std.u64.MAX - digit.to_u64()) / 10 {
+            fail std.Overflow {}
+        }
+        value = value * 10 + digit.to_u64()
+    }
+    value
+}
+
+// The low and high bytes of a pair are written in the order we load them.
+priv const PAIRS: str = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
+
+@inline(always)
+priv fn pair_digits(v: u32) -> u16 {
+    std.bytes.load_u16_le(PAIRS, (v << 1).to_u64())
+}
+
+@inline(always)
+priv fn pack4(v: u32) -> u64 {
+    pair_digits(v / 100).to_u64() | (pair_digits(v % 100).to_u64() << 16)
+}
+
+@inline(always)
+priv fn pack8(v: u32) -> u64 { pack4(v / 10000) | (pack4(v % 10000) << 32) }
+
+// Only the first group can drop leading zeroes.
+@inline(always)
+priv fn leading_digits(mut out: std.bytes.Bytes, v: u32) {
+    if v < 10 { out.push_byte(48 + v.to_u8()) }
+    else if v < 100 { out.push_u16_le(pair_digits(v)) }
+    else if v < 1000 { out.push_u24_le((pack4(v) >> 8).to_u32()) }
+    else { out.push_u32_le(pack4(v).to_u32()) }
+}
+
+@inline(always)
+priv fn up_to_eight(mut out: std.bytes.Bytes, v: u32) {
+    if v < 10000 {
+        leading_digits(mut out, v)
+    } else if v >= 10000000 {
+        out.push_u64_le(pack8(v))
+    } else if v >= 1000000 {
+        // Shift out the leading zero, then discard the last padding byte.
+        out.push_u64_le(pack8(v) >> 8)
+        out.truncate(out.len() - 1)
+    } else {
+        leading_digits(mut out, v / 10000)
+        out.push_u32_le(pack4(v % 10000).to_u32())
+    }
+}
+
+/// Append the unsigned decimal representation of n without padding or
+/// a delimiter. An output buffer with 20 spare bytes never needs to grow.
+@inline(always)
+pub fn push_u64(mut out: std.bytes.Bytes, n: u64) {
+    if n < 100000000 {
+        up_to_eight(mut out, n.to_u32())
+    } else if n < 10000000000000000 {
+        up_to_eight(mut out, (n / 100000000).to_u32())
+        out.push_u64_le(pack8((n % 100000000).to_u32()))
+    } else {
+        out.push_u64(n)
+    }
+}
+
+// Both fields have seven or eight digits. For seven, shift off the
+// leading zero and use the last byte of the first word for the separator.
+@inline(always)
+priv fn write_pair(mut out: std.bytes.Bytes, eight: bool, a: u64, sep: u8, b: u64) {
+    if eight {
+        out.push_u64_le(a)
+        out.push_byte(sep)
+        out.push_u64_le(b)
+    } else {
+        out.push_u64_le((a >> 8) | (sep.to_u64() << 56))
+        out.push_u64_le(b >> 8)
+        out.truncate(out.len() - 1)
+    }
+}
+
+@inline(never)
+priv fn pair_fallback(mut out: std.bytes.Bytes, a: u64, sep: u8, b: u64) {
+    push_u64(mut out, a)
+    out.push_byte(sep)
+    push_u64(mut out, b)
+}
+
+/// Append two unsigned integers as decimal fields with a one-byte
+/// separator. The numbers can be in either order.
+@inline(always)
+pub fn push_pair(mut out: std.bytes.Bytes, a: u64, separator: u8, b: u64) {
+    let cursor = DecimalCursor.new()
+    cursor.pair(mut out, a, separator, b)
+}
+
+/// A reusable scratch buffer for consecutive decimal pairs. The cursor
+/// retains no references to its output. Gaps and backwards jumps are valid.
+@derive(Copy)
+pub struct DecimalCursor {
+    priv next: u64 = 0
+    priv digits: u64 = 0
+}
+
+/// Start with no saved digits.
+pub fn DecimalCursor.new() -> DecimalCursor { DecimalCursor {} }
+
+/// Append pos, a separator, and pos + 1. Requires pos < u64.MAX.
+@inline(always)
+pub fn DecimalCursor.adjacent(mut cur: DecimalCursor, mut out: std.bytes.Bytes, pos: u64, separator: u8) {
+    if pos < 1000000 || pos >= 99999999 || pos == 9999999 {
+        assert pos < std.u64.MAX
+        pair_fallback(mut out, pos, separator, pos + 1)
+        return
+    }
+    // The least significant digit is the last byte in the word.
+    // Recompute the next field only when a carry changes earlier digits.
+    let a = if cur.next == pos { cur.digits } else { pack8(pos.to_u32()) }
+    let b = if (a >> 56).to_u8() != '9' { a.wrapping_add(1u64 << 56) }
+        else { pack8(pos.to_u32() + 1) }
+    cur.next = pos + 1
+    cur.digits = b
+    write_pair(mut out, pos >= 10000000, a, separator, b)
+}
+
+/// Append two unsigned decimal fields separated by a byte, remembering the
+/// second field for the start of a subsequent pair. Either field can be larger.
+@inline(always)
+pub fn DecimalCursor.pair(mut cur: DecimalCursor, mut out: std.bytes.Bytes, a: u64, separator: u8, b: u64) {
+    if a < 1000000 || a >= 1000000000 || a / 100 != b / 100 {
+        pair_fallback(mut out, a, separator, b)
+        return
+    }
+    // The pair shares all but its last two digits. Store the low eight
+    // digits in one word. The leading digit for a nine-digit value
+    // goes before the first field and next to the separator.
+    let first = if cur.next == a { cur.digits } else { pack8(a.to_u32() % 100000000) }
+    let last = pair_digits(b.to_u32() % 100)
+    let second = (first & 0xffffffffffff) | (last.to_u64() << 48)
+    cur.next = b
+    cur.digits = second
+    if a < 100000000 {
+        write_pair(mut out, a >= 10000000, first, separator, second)
+    } else {
+        let lead = 48u8 + (a.to_u32() / 100000000).to_u8()
+        out.push_byte(lead)
+        out.push_u64_le(first)
+        out.push_u16_le(separator.to_u16() | (lead.to_u16() << 8))
+        out.push_u64_le(second)
+    }
+}

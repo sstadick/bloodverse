@@ -1,0 +1,156 @@
+namespace seqair
+
+// One reference at a time. Keep first offsets for 16 KiB windows and
+// combine runs of virtual offsets that cannot save a BGZF block by seeking.
+priv struct Bucket {
+    priv number: u32
+    priv left: u64
+    priv spans: Vec<Chunk>
+}
+
+priv struct Builder {
+    priv csi: bool
+    priv depth: u64
+    priv id: u64 = 0
+    priv slots: std.Map<u32, u64>
+    priv bins: Vec<Bucket>
+    priv windows: Vec<u64>
+    priv last: u64 = 0
+    priv used: u64 = 0
+    priv begin: u64 = 0
+    priv end: u64 = 0
+    priv mapped: u64 = 0
+    priv unmapped: u64 = 0
+}
+
+priv fn finish_ref(mut b: Builder, mut data: Vec<u8>) fails { Error } {
+    let n = b.windows.len()
+    // An empty window can safely point forward to the next occupied
+    // window. Earlier records cannot span that gap.
+    let i = n
+    let next = b.end
+    while i > 0 {
+        i -= 1
+        if b.windows[i] == std.u64.MAX { b.windows[i] = next } else { next = b.windows[i] }
+    }
+    data.push_u32_le(if b.used == 0 { 0 } else { b.used.to_u32() + 1 })
+    for j in 0..b.used {
+        let bucket = b.bins[j]
+        data.push_u32_le(bucket.number)
+        if b.csi { data.push_u64_le(b.windows[bucket.left]) }
+        if bucket.spans.len() > 2147483647 { fail Error.Index }
+        data.push_u32_le(bucket.spans.len().to_u32())
+        for part in bucket.spans {
+            data.push_u64_le(part.begin)
+            data.push_u64_le(part.end)
+        }
+    }
+    if b.used > 0 {
+        // Metadata pseudo-bin recognized by idxstats and unmapped queries.
+        data.push_u32_le(first_bin(b.depth + 1).to_u32() + 1)
+        if b.csi { data.push_u64_le(0) }
+        data.push_u32_le(2)
+        data.push_u64_le(b.begin)
+        data.push_u64_le(b.end)
+        data.push_u64_le(b.mapped)
+        data.push_u64_le(b.unmapped)
+    }
+    if !b.csi {
+        data.push_u32_le(n.to_u32())
+        for vo in b.windows { data.push_u64_le(vo) }
+    }
+    b.id += 1
+    if b.used > 0 {
+        b.slots.clear()
+        b.windows.clear()
+        b.used = 0
+        b.mapped = 0
+        b.unmapped = 0
+    }
+}
+
+// Find the smallest bin covering the interval, along with its first
+// linear-index window. Both endpoints are inclusive window numbers.
+@inline
+priv fn bucket_for(mut b: Builder, first: u64, last: u64) -> u64 {
+    let lo = first
+    let hi = last
+    let level = b.depth
+    while lo != hi {
+        lo >>= 3
+        hi >>= 3
+        level -= 1
+    }
+    let number = (first_bin(level) + lo).to_u32()
+    if b.used != 0 && b.bins[b.last].number == number { return b.last }
+    if b.slots.lookup(number) is .Some(found) { b.last = found; return found }
+    let slot = b.used
+    b.used += 1
+    b.last = slot
+    let _ = b.slots.put(number, slot)
+    let left = lo << (3 * (b.depth - level))
+    if slot < b.bins.len() {
+        b.bins[slot].number = number
+        b.bins[slot].left = left
+        b.bins[slot].spans.clear()
+    } else { b.bins.push(Bucket { number, left, spans: [] }) }
+    slot
+}
+
+priv fn push_range(mut b: Builder, start: u64, stop: u64, flags: u16, chunk: Chunk) fails { Error } {
+    let first = start >> 14
+    let last = (stop - 1) >> 14
+    if last >= 1u64 << (3 * b.depth) { fail Error.InvalidRegion }
+    if b.used == 0 { b.begin = chunk.begin }
+    b.end = chunk.end
+    if (flags & 4) == 0 { b.mapped += 1 } else { b.unmapped += 1 }
+    // Sorted starts mean only the tail can receive a first overlap.
+    if b.windows.len() <= last {
+        b.windows.reserve(last + 1 - b.windows.len())
+        for i in b.windows.len()..=last { b.windows.push(if i < first { std.u64.MAX } else { chunk.begin }) }
+    }
+    let slot = bucket_for(mut b, first, last)
+    let count = b.bins[slot].spans.len()
+    if count > 0 && (b.bins[slot].spans[count - 1].end >> 16) == (chunk.begin >> 16) {
+        b.bins[slot].spans[count - 1].end = chunk.end
+    } else { b.bins[slot].spans.push(chunk) }
+}
+
+/// Rewind to the first alignment, check coordinate order and replace data
+/// with a BAI or uncompressed CSI payload. CSI uses min_shift 14, depth 6.
+/// Unplaced records must follow all placed records. Leaves the reader at EOF.
+pub fn Reader.build_index(mut r: Reader, csi: bool, mut data: Vec<u8>)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, bgzf.Error, std.sys.IoError } {
+    data.clear()
+    errdefer data.clear()
+    r.records.seek(r.info.first)?
+    let refs = r.info.len()
+    let b = Builder { csi, depth: if csi { 6 } else { 5 }, slots: std.Map.new<u32, u64>(), bins: [], windows: [] }
+    if csi {
+        data.push_bytes(b"CSI\x01")
+        data.push_u32_le(14)
+        data.push_u32_le(b.depth.to_u32())
+        data.push_u32_le(0)
+    } else { data.push_bytes(b"BAI\x01") }
+    data.push_u32_le(refs.to_u32())
+    let unplaced: u64 = 0
+    let previous: u64 = 0
+    let offset = r.tell()
+    while r.next()? is .Some(rec) {
+        if rec.tid < 0 { unplaced += 1; continue }
+        if rec.pos < 0 { fail Error.Record }
+        let tid = rec.tid.to_u64()
+        let start = rec.pos.to_u64()
+        let stop = rec.end.to_u64()
+        let flags = rec.flags
+        let coord = (tid << 32) | start
+        if unplaced > 0 || coord < previous { fail Error.Unsorted }
+        previous = coord
+        while b.id < tid { finish_ref(mut b, mut data)? }
+        let end = r.tell()
+        push_range(mut b, start, stop, flags, Chunk { begin: offset, end })?
+        offset = end
+    }
+    while b.id < refs { finish_ref(mut b, mut data)? }
+    data.push_u64_le(unplaced)
+}

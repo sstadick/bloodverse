@@ -1,0 +1,102 @@
+namespace bstr
+
+// A borrow can produce spurious higher bits, but never a false *first* hit.
+@inline(always)
+@overflow(wrap)
+priv fn word_hits(word: u64, byte: u8) -> u64 {
+    let x = word ^ (0x0101010101010101 * byte.to_u64())
+    (x - 0x0101010101010101) & ~x & 0x8080808080808080
+}
+
+// For the final partial block, overlap a known miss. All loads stay
+// inside the slice. trailing_zeros(0u32) is 32, so a tail miss returns n.
+@inline(always)
+@overflow(wrap)
+priv fn first_byte(s: [u8], c: u8) -> u64 {
+    let n = s.len()
+    if n < 16 {
+        if n >= 8 {
+            let a = word_hits(std.bytes.load_u64_le(s, 0), c)
+            if a != 0 { return a.trailing_zeros() >> 3 }
+            let b = word_hits(std.bytes.load_u64_le(s, n - 8), c)
+            return n - 8 + (b.trailing_zeros() >> 3)
+        }
+        for i in 0..n { if s[i] == c { return i } }
+        return n
+    }
+    if n < 32 {
+        let first = (std.simd.u8x16.load(s, 0) == c).bitmask()
+        let last = (std.simd.u8x16.load(s, n - 16) == c).bitmask()
+        // Overlap both loads. Bit 16 of the second mask becomes a
+        // sentinel at n, so a miss yields the exact length.
+        let bits = first | ((last | 65536) << (n - 16).to_u32())
+        return bits.trailing_zeros().to_u64()
+    }
+    let head = (std.simd.u8x32.load(s, 0) == c).bitmask()
+    if head != 0 { return head.trailing_zeros().to_u64() }
+    if n <= 96 {
+        if n > 64 {
+            let mid = (std.simd.u8x32.load(s, 32) == c).bitmask()
+            if mid != 0 { return 32 + mid.trailing_zeros().to_u64() }
+        }
+        let last = (std.simd.u8x32.load(s, n - 32) == c).bitmask()
+        return n - 32 + last.trailing_zeros().to_u64()
+    }
+    let i: u64 = 32
+    while n - i >= 128 {
+        let a = std.simd.u8x32.load(s, i) == c
+        let b = std.simd.u8x32.load(s, i + 32) == c
+        let d = std.simd.u8x32.load(s, i + 64) == c
+        let e = std.simd.u8x32.load(s, i + 96) == c
+        if ((a | b) | (d | e)).bitmask() != 0 {
+            let lo = a.bitmask().to_u64() | (b.bitmask().to_u64() << 32)
+            if lo != 0 { return i + lo.trailing_zeros() }
+            let hi = d.bitmask().to_u64() | (e.bitmask().to_u64() << 32)
+            return i + 64 + hi.trailing_zeros()
+        }
+        i += 128
+    }
+    while n - i >= 32 {
+        let bits = (std.simd.u8x32.load(s, i) == c).bitmask()
+        if bits != 0 { return i + bits.trailing_zeros().to_u64() }
+        i += 32
+    }
+    if i < n {
+        let bits = (std.simd.u8x32.load(s, n - 32) == c).bitmask()
+        return n - 32 + bits.trailing_zeros().to_u64()
+    }
+    n
+}
+
+// Dense records often share a vector. Consume each bit once instead of
+// restarting a search at every delimiter. The next start follows the last hit.
+@derive(Copy)
+priv struct Delimiters {
+    priv base: u64 = 0
+    priv mask: u64 = 0
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn next_delimiter(mut cur: Delimiters, s: [u8], start: u64, byte: u8) -> u64 {
+    if cur.mask == 0 {
+        let i = cur.base
+        while s.len() - i >= 64 {
+            let bits = std.bytes.mask64(s, i, byte)
+            if bits != 0 {
+                cur.base = i + 64
+                cur.mask = bits
+                break
+            }
+            i += 64
+        }
+        if cur.mask == 0 {
+            let tail = std.num.max(i, start)
+            cur.base = tail
+            return std.bytes.find_byte(s, tail, s.len(), byte)
+        }
+    }
+    let bit = cur.mask.trailing_zeros()
+    cur.mask = cur.mask & (cur.mask - 1)
+    cur.base - 64 + bit
+}

@@ -1,0 +1,105 @@
+namespace bitvec
+
+test "range boundaries and zero padding survive shrink and regrowth" {
+    let bits = BitVec.new(130)
+    bits.set_range(63, 129, true)
+    assert bits.count_ones() == 66 && !bits.test(129)
+    assert bits.any_set(64, 128)
+    assert bits.set(65, false) && !bits.set(65, true)
+    bits.resize(65, false)
+    assert bits.words().len() == 2 && bits.words()[1] == 1
+    bits.resize(130, false)
+    assert bits.count_ones() == 2
+    bits.reset(0)
+    assert bits.len() == 0 && bits.words().len() == 0 && !bits.any_set(0, 0)
+    bits.resize(130, true)
+    let want: u64 = 0
+    bits.ones() { i => assert want == i; want += 1 }
+    assert want == 130
+}
+
+priv fn check(bits: BitVec, flags: [u8]) {
+    assert bits.len() == flags.len()
+    assert bits.words().len() == (flags.len() + 63) / 64
+    if (flags.len() & 63) != 0 {
+        let last = bits.words()[flags.len() >> 6]
+        assert last >> (flags.len() & 63) == 0
+    }
+    let count: u64 = 0
+    for i in 0..flags.len() {
+        assert bits.test(i) == (flags[i] != 0)
+        count += flags[i].to_u64()
+    }
+    assert bits.count_ones() == count
+    assert bits.any_set(0, flags.len()) == (count != 0)
+    let at: u64 = 0
+    bits.ones() { index =>
+        while at < flags.len() && flags[at] == 0 { at += 1 }
+        assert at == index
+        at += 1
+    }
+    while at < flags.len() { assert flags[at] == 0; at += 1 }
+}
+
+test "random updates match a byte per flag after every mutation" {
+    let bits = BitVec.new(0)
+    let flags: [u8; 1025] = [0; 1025]
+    let random = std.rand.seeded(94713)
+    let n: u64 = 0
+    for step in 0..10000 {
+        let op = random.below(12)
+        let value = random.below(2) != 0
+        let byte: u8 = if value { 1 } else { 0 }
+        if op < 3 {
+            let next = random.below(1026)
+            if op == 0 {
+                bits.reset(next)
+                for i in 0..next { flags[i] = 0 }
+            } else {
+                bits.resize(next, value)
+                if next > n { for i in n..next { flags[i] = byte } }
+            }
+            n = next
+        } else if op < 6 && n > 0 {
+            let i = random.below(n)
+            assert bits.set(i, value) == (flags[i] != 0)
+            flags[i] = byte
+        } else {
+            let lo = random.below(n + 1)
+            let hi = lo + random.below(n - lo + 1)
+            let any = false
+            for i in lo..hi { any = any || flags[i] == 1 }
+            assert bits.any_set(lo, hi) == any
+            bits.set_range(lo, hi, value)
+            for i in lo..hi { flags[i] = byte }
+            assert bits.any_set(lo, hi) == (lo != hi && value)
+        }
+        check(bits, flags[..n])
+    }
+}
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn reused(mut bits: BitVec) -> u64 {
+    bits.reset(0)
+    bits.resize(65537, true)
+    bits.set_range(1, 65536, false)
+    let sum: u64 = 0
+    bits.ones() { i => sum += i }
+    sum
+}
+
+test "capacity reuse and fallible traversal" {
+    let bits = BitVec.new(65537)
+    for i in 0..3 { assert reused(mut bits) == 65536 }
+    assert bits.set(0, true)
+    assert !bits.set(64, true)
+    let last: u64 = 0
+    let stopped = try {
+        bits.ones() { i =>
+            last = i
+            if i == 64 { fail std.NotFound {} }
+        }
+        false
+    } catch { std.NotFound { .. } => true }
+    assert stopped && last == 64
+}

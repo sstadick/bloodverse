@@ -1,0 +1,131 @@
+namespace pileup
+
+priv const COL: [u8; 16] = [4, 0, 1, 4, 2, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 4]
+
+// Each alignment that can reach a cell consumes at least four bytes
+// of the u32 payload budget, so the per-base counts cannot wrap.
+@inline
+@overflow(wrap)
+priv fn matched(mut cells: [Cell], packed: [u8], qualities: [u8], query: u64, min_quality: u8) {
+    if packed.len() == 0 {
+        for cell in mut cells { cell.bases[4] += 1 }
+        return
+    }
+    if min_quality == 0 || qualities.len() == 0 {
+        let i = query & 1
+        if i != 0 {
+            let b = packed[query >> 1] & 15
+            cells[0].bases[COL[b.to_u64()].to_u64()] += 1
+        }
+        let at = (query + i) >> 1
+        while i + 1 < cells.len() {
+            let pair = packed[at]
+            cells[i].bases[COL[(pair >> 4).to_u64()].to_u64()] += 1
+            cells[i + 1].bases[COL[(pair & 15).to_u64()].to_u64()] += 1
+            i += 2
+            at += 1
+        }
+        if i < cells.len() {
+            let b = packed[at] >> 4
+            cells[i].bases[COL[b.to_u64()].to_u64()] += 1
+        }
+        return
+    }
+    for i in 0..cells.len() {
+        let q = query + i
+        let pair = packed[q >> 1]
+        let code = if (q & 1) == 0 { pair >> 4 } else { pair & 15 }
+        let index: u64 = if qualities[q] < min_quality { 4 } else { COL[code.to_u64()].to_u64() }
+        cells[i].bases[index] += 1
+    }
+}
+
+// All positions supplied here have been clipped to the requested region.
+@inline
+priv fn segment(mut c: Counter, a: u32, b: u32, q: u64, packed: [u8], qualities: [u8], min_quality: u8) {
+    let i = (a - c.begin).to_u64()
+    let stop = (b - c.begin).to_u64()
+    let query = q
+    while i < stop {
+        let id = page_id(mut c, i)
+        let start = i & (PAGE - 1)
+        let n = std.num.min(stop - i, PAGE - start)
+        let cells = c.pages[id].slice_mut(start, start + n)
+        matched(mut cells, packed, qualities, query, min_quality)
+        i += n
+        query += n
+    }
+}
+
+@inline
+priv fn difference(mut c: Counter, a: u32, b: u32, kind: u64) {
+    let start = (a - c.begin).to_u64()
+    let id = page_id(mut c, start)
+    let left = c.pages[id].view_of_mut()
+    left[start & (PAGE - 1)].delta[kind] += 1
+    if b < c.end {
+        let stop = (b - c.begin).to_u64()
+        let other = page_id(mut c, stop)
+        let right = c.pages[other].view_of_mut()
+        right[stop & (PAGE - 1)].delta[kind] -= 1
+    }
+}
+
+// Share the same clipped traversal for borrowed BAM records and retained
+// alignments. The callback reads a little-endian word or an array element.
+priv fn accumulate(mut c: Counter, start: u32, begin: u32, end: u32, packed: [u8],
+    qualities: [u8], min_quality: u8, length: u64, cigar: u64 -> u32) {
+    let pos = start
+    let q: u64 = 0
+    let anchor = false
+    for i in 0..length {
+        let word = cigar(i)
+        let op = word & 15
+        let n = word >> 4
+        if op == 0 || op == 7 || op == 8 || op == 2 || op == 3 {
+            if pos >= end { break }
+            let stop = pos + n
+            let a = std.num.max(pos, begin)
+            let b = std.num.min(stop, end)
+            anchor = op != 2 && op != 3
+            if a < b {
+                if anchor { segment(mut c, a, b, q + (a - pos).to_u64(), packed, qualities, min_quality) }
+                else { difference(mut c, a, b, (op - 2).to_u64()) }
+            }
+            if anchor { q += n.to_u64() }
+            pos = stop
+        } else if op != 6 {
+            if op == 1 && anchor && pos > begin && pos <= end {
+                let local = (pos - 1 - c.begin).to_u64()
+                let id = page_id(mut c, local)
+                let cells = c.pages[id].view_of_mut()
+                cells[local & (PAGE - 1)].ins += 1
+            }
+            if op == 1 || op == 4 { q += n.to_u64() }
+            anchor = false
+        }
+    }
+}
+
+/// Add one sorted alignment. Admission precedes the caller's passed
+/// filter. Rejected reads count as failed and low-quality bases as N.
+/// The visitor receives completed nonempty positions in order. The
+/// return value is true for admitted records including filter failures.
+pub fn Counter.push(mut c: Counter, rec: seqair.Record, passed: bool, min_quality: u8,
+    visit: (u32, Summary) -> () fails E) -> bool fails { Error, E } {
+    assert !c.finished
+    if !consider(mut c.admit, rec, c.begin, c.end)? { return false }
+    let pos = rec.pos.to_u32()
+    if pos > c.begin {
+        let page = (pos - c.begin).to_u64() >> SHIFT
+        if page > c.next { drain(mut c, page, visit)? }
+    }
+    if rec.reference_len == 0 { return true }
+    let begin = std.num.max(pos, c.begin)
+    let end = std.num.min(rec.end, c.end)
+    if passed {
+        accumulate(mut c, pos, begin, end, rec.packed(), rec.qualities(), min_quality,
+            rec.cigar_len.to_u64(), { i => rec.cigar(i) })
+    } else { difference(mut c, begin, end, 2) }
+    true
+}

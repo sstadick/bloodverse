@@ -1,0 +1,229 @@
+namespace cram
+
+@derive(Copy, Eq, Ord)
+priv struct Location {
+    priv container: u64
+    priv offset: u64
+    priv bytes: u64
+}
+
+@derive(Copy, Eq, Ord)
+priv struct Entry {
+    priv tid: u32
+    priv start: u32
+    priv end: u32
+    priv location: Location
+    priv maximum: u32 = 0
+}
+
+/// Shared, read-only CRAI slice index in reference order.
+pub struct Index { priv entries: Vec<Entry> }
+
+/// Number of entries for placed records, including multi-reference slices.
+pub fn Index.len(idx: Index) -> u64 { idx.entries.len() }
+
+/// Parse the six tab-separated CRAI columns. Input positions start at
+/// one. Unplaced entries are validated but omitted from range queries.
+pub fn parse_index(data: [u8]) -> Index fails { Error } {
+    let entries: Vec<Entry> = []
+    let lines = bstr.lines(data)
+    while lines.next() is .Some(line) {
+        if line.len() == 0 { continue }
+        let fields = bstr.split_str(line, b"\t")
+        let .Some(first) = fields.next() else { fail Error.Index }
+        let missing = bstr.equal(first, b"-1")
+        let tid: u64 = 0
+        if !missing { tid = bstr.parse_u64(first) catch { _ => fail Error.Index } }
+        let cols: [u64; 5] = [0; 5]
+        for i in 0..5 {
+            let .Some(v) = fields.next() else { fail Error.Index }
+            cols[i] = bstr.parse_u64(v) catch { _ => fail Error.Index }
+        }
+        if fields.next() is .Some(_) || tid > 2147483647 || cols[0] > 4294967295 || cols[1] > 4294967295 ||
+            (!missing && cols[0] == 0) || cols[2] < 26 || cols[2] > 9223372036854775807 ||
+            cols[3] > MAX_DATA || cols[4] == 0 || cols[4] > MAX_DATA - cols[3] { fail Error.Index }
+        if missing { continue }
+        let start = cols[0] - 1
+        let end = start + std.num.max(cols[1], 1)
+        if end > 4294967295 { fail Error.Index }
+        if entries.len() >= MAX_DATA / 48 { fail Error.Limit }
+        entries.push(Entry { tid: tid.to_u32(), start: start.to_u32(), end: end.to_u32(),
+            location: Location { container: cols[2], offset: cols[3], bytes: cols[4] } })
+    }
+    entries.sort_unstable()
+    // Prefix maxima preserve nested ranges when walking back from the
+    // first entry beyond the query end.
+    let maximum: u32 = 0
+    for i in 0..entries.len() {
+        if i > 0 && entries[i].tid != entries[i - 1].tid { maximum = 0 }
+        maximum = std.num.max(maximum, entries[i].end)
+        entries[i].maximum = maximum
+    }
+    Index { entries }
+}
+
+/// Read a plain, gzip or BGZF CRAI file, including concatenated members.
+pub fn Index.open(path: str) -> Index needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    let source = io.Reader.open(path)?
+    defer source.close_quiet()
+    let length = source.size()?
+    if length > MAX_DATA { fail Error.Limit }
+    let data = source.peek(length)?
+    if data.len() != length { fail Error.Truncated }
+    if !bstr.starts_with_str(data, b"\x1f\x8b") { return parse_index(data)? }
+    let decoder = deflate.Decompressor.new()
+    let out: Vec<u8> = []
+    let _ = decoder.decompress(.Gzip, data, MAX_DATA, mut out) catch { _ => fail Error.Index }
+    parse_index(out)?
+}
+
+priv fn exists(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { let _ = std.sys.Fs.lstat(path)?; true }
+    catch { std.sys.IoError { kind: .NotFound, .. } => false, e => fail e }
+}
+
+/// Look for a .cram.crai sidecar, then try replacing .cram with .crai.
+pub fn Index.path_for(path: str) -> str needs { std.sys.Fs } fails { Error, std.sys.IoError } {
+    let full = "$path.crai"
+    if exists(full)? { return full }
+    if path.ends_with(".cram") {
+        let stem = path[..path.len() - 5]
+        let short = "$stem.crai"
+        if exists(short)? { return short }
+    }
+    fail Error.MissingIndex
+}
+
+/// Open an adjacent CRAI, using the same lookup as path_for.
+pub fn Index.open_for(path: str) -> Index needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    Index.open(Index.path_for(path)?)?
+}
+
+priv fn upper(idx: Index, tid: u32, end: u32) -> u64 {
+    let lo: u64 = 0
+    let hi = idx.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let item = idx.entries[mid]
+        if item.tid < tid || (item.tid == tid && item.start < end) { lo = mid + 1 }
+        else { hi = mid }
+    }
+    lo
+}
+
+/// True when the reference has at least one CRAI entry.
+pub fn Index.has_bins(idx: Index, id: u64) -> bool {
+    if id > 2147483647 { return false }
+    let n = upper(idx, id.to_u32(), 4294967295)
+    n > 0 && idx.entries[n - 1].tid.to_u64() == id
+}
+
+/// Whether a CRAI interval intersects this half-open query. A slice
+/// can contain no matching reads even when the intervals intersect.
+pub fn Index.may_overlap(idx: Index, tid: u32, begin: u32, end: u32) -> bool {
+    if begin >= end { return false }
+    let n = upper(idx, tid, end)
+    n > 0 && idx.entries[n - 1].tid == tid && idx.entries[n - 1].maximum > begin
+}
+
+/// Reusable per-reader slice selection and range-filtering state.
+pub struct Cursor {
+    priv slices: Vec<Location>
+    priv tid: u32 = 0
+    priv begin: u32 = 0
+    priv end: u32 = 0
+    priv next: u64 = 0
+    priv active: bool = false
+    priv previous: u64 = 0
+}
+
+/// Create a cursor with no selected records.
+pub fn Cursor.new() -> Cursor { Cursor { slices: [] } }
+
+/// Plan a zero-based, half-open query in file order, removing duplicate
+/// slice addresses. The index and header must refer to this CRAM.
+pub fn Cursor.fetch(mut cur: Cursor, h: seqair.Header, idx: Index, tid: u32, begin: u32, end: u32) fails { Error } {
+    cur.slices.clear()
+    cur.next = 0
+    cur.previous = 0
+    cur.active = false
+    if tid.to_u64() >= h.len() || begin > end || end > h.length(tid.to_u64()) { fail Error.InvalidRegion }
+    cur.tid = tid
+    cur.begin = begin
+    cur.end = end
+    if begin == end { return }
+    let i = upper(idx, tid, end)
+    while i != 0 {
+        i -= 1
+        let entry = idx.entries[i]
+        if entry.tid != tid || entry.maximum <= begin { break }
+        if entry.end > begin { cur.slices.push(entry.location) }
+    }
+    cur.slices.sort_unstable()
+    let n: u64 = 0
+    for j in 0..cur.slices.len() {
+        let item = cur.slices[j]
+        if n == 0 || item.container != cur.slices[n - 1].container || item.offset != cur.slices[n - 1].offset {
+            cur.slices[n] = item
+            n += 1
+        } else if cur.slices[n - 1].bytes != item.bytes { fail Error.Index }
+    }
+    cur.slices.truncate(n)
+}
+
+priv fn seek(mut r: Records, h: seqair.Header, loc: Location) needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External }
+    fails { Error, std.sys.IoError, bgzf.Error } {
+    if r.state.info.address != loc.container {
+        r.state.info.address = NONE
+        r.input.seek(loc.container)?
+        prepare(mut r)?
+    }
+    let n = r.state.info.landmarks.len()
+    let lo: u64 = 0
+    let hi = n
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if r.state.info.landmarks[mid] < loc.offset { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == n || r.state.info.landmarks[lo] != loc.offset ||
+        slice_end(r.state.info, lo) - loc.offset != loc.bytes { fail Error.Index }
+    if r.state.loaded == lo { r.state.rows.current = 0 } else { load(mut r, h, lo)? }
+}
+
+/// Fetch the next overlapping record, decoding only selected slices.
+/// Finish with the record before advancing or starting a different query.
+pub fn Records.next_in(mut r: Records, h: seqair.Header, mut cur: Cursor) -> Option<seqair.Record> from { r }
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { Error, std.sys.IoError, bgzf.Error } {
+    loop {
+        if !cur.active {
+            if cur.next == cur.slices.len() { return .None }
+            seek(mut r, h, cur.slices[cur.next])?
+            cur.next += 1
+            cur.active = true
+        }
+        let i = r.state.rows.current
+        if i == r.state.rows.entries.len() { cur.active = false; continue }
+        r.state.rows.current += 1
+        let row = r.state.rows.entries[i]
+        if row.tid < 0 || row.pos < 0 { continue }
+        let tid = row.tid.to_u32()
+        let pos = row.pos.to_u32()
+        let coord = (tid.to_u64() << 32) | pos.to_u64()
+        if coord < cur.previous { fail Error.Unsorted }
+        cur.previous = coord
+        if tid == cur.tid && pos < cur.end && row_end(row) > cur.begin.to_i64() {
+            return .Some(packed(r.state.rows, i, h.len(), mut r.state.buffer)?)
+        }
+    }
+}
+
+/// Select overlapping slices for a half-open reference interval.
+pub fn Reader.fetch(r: Reader, idx: Index, mut cur: Cursor, tid: u32, begin: u32, end: u32) fails { Error } {
+    cur.fetch(r.info, idx, tid, begin, end)?
+}
+
+/// Advance the active query. Do not interleave sequential and indexed reads.
+pub fn Reader.next_in(mut r: Reader, mut cur: Cursor) -> Option<seqair.Record> from { r }
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { Error, std.sys.IoError, bgzf.Error } {
+    r.records.next_in(r.info, mut cur)?
+}

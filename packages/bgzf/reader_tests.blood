@@ -1,0 +1,91 @@
+namespace bgzf
+
+test "empty blocks, tiny refills and lookahead spanning block boundaries" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("blocks")?
+        let data: Vec<u8> = []
+        let block: Vec<u8> = []
+        let c = deflate.Compressor.new(2)?
+        for part in ["abc", "defgh", "ijk", "lmnop"] {
+            encode_block(mut c, part, mut block)
+            data.push_bytes(block)
+            data.push_bytes(EOF_BLOCK)
+        }
+        std.sys.Fs.write(path, data)?
+        for cap in [1u64, 7, 18, 31, 65536] {
+            let fd = std.sys.Fs.open(path, .Read)?
+            let source = io.Reader.from_file(move fd, cap)
+            let r = Reader.new(move source)
+            defer r.close_quiet()
+            assert r.tell() == 0
+            assert std.bytes.eq(r.peek(2)?, "ab")
+            r.consume(2)
+            assert r.tell() == 2
+            assert std.bytes.eq(r.peek(6)?, "cdefgh")
+            assert r.tell() == 2
+            r.consume(3)
+            let saved = r.tell()
+            assert block_address(saved) > 0 && block_offset(saved) == 2
+            assert std.bytes.eq(r.peek(7)?, "fghijkl")
+            assert r.tell() == saved
+            r.consume(11)
+            assert r.fill_buf()?.len() == 0 && r.has_eof_marker()
+            r.seek(saved)?
+            let block_start = virtual_offset(block_address(saved), 0)?
+            r.seek(block_start)?
+            assert std.bytes.eq(r.peek(5)?, "defgh")
+            let over = try { r.seek(block_start + 6)?; false } catch {
+                Error.InvalidOffset => true
+                e => fail e
+            }
+            assert over
+            r.seek(saved)?
+            let out = std.bytes.Bytes.new()
+            assert r.read_bytes(mut out, 20)? == 11
+            assert std.bytes.eq(out, "fghijklmnop")
+            let invalid = try { r.seek(7)?; false } catch {
+                Error.InvalidOffset => true
+                e => fail e
+            }
+            assert invalid
+        }
+    }
+}
+
+test "moving lookahead retains virtual offsets through many small blocks" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("sliding")?
+        let block: Vec<u8> = []
+        let data: Vec<u8> = []
+        let raw: Vec<u8> = []
+        let c = deflate.Compressor.new(0)?
+        for i in 0..401 {
+            let b = (i % 251).to_u8()
+            raw.push(b)
+            encode_block(mut c, [b], mut block)
+            data.push_bytes(block)
+        }
+        std.sys.Fs.write(path, data)?
+        let r = Reader.open(path)?
+        defer r.close_quiet()
+        for i in 0..401 {
+            let end = std.num.min(i + 51, 401)
+            let pos = virtual_offset(i * block.len(), 0)?
+            assert std.bytes.eq(r.peek(51)?, raw.view_of()[i..end])
+            assert r.tell() == pos
+            r.consume(1)
+        }
+        assert r.peek(1)?.len() == 0 && !r.has_eof_marker()
+        assert r.tell() == virtual_offset(data.len(), 0)?
+        r.seek(r.tell())?
+        assert r.peek(1)?.len() == 0
+        let off = try virtual_offset(MAX_ADDRESS, MAX_BLOCK)
+        assert off is .Err(Error.InvalidOffset)
+        let large = try virtual_offset(MAX_ADDRESS + 1, 0)
+        assert large is .Err(Error.InvalidOffset)
+    }
+}

@@ -1,0 +1,144 @@
+namespace pileup
+
+// Positions behind the next sorted start cannot receive new bases. Retain
+// only pages with pending events, reusing them after the visitor returns.
+priv const SHIFT: u64 = 11
+priv const PAGE: u64 = 1 << SHIFT
+
+/// One position with bases ordered A, C, G, T, N. Depth includes deletions.
+/// Masked contributions are omitted from the base and event counts.
+/// Resolved is the subset of masked entries replaced by a passing read.
+@derive(Copy)
+pub struct Summary {
+    pub bases: [u32; 5]
+    pub insertions: u32
+    pub deletions: u32
+    pub skips: u32
+    pub failed: u32
+    pub masked: u32 = 0
+    pub resolved: u32 = 0
+}
+
+/// Depth including deletions.
+@inline(always)
+pub fn Summary.depth(s: Summary) -> u64 {
+    s.bases[0].to_u64() + s.bases[1].to_u64() + s.bases[2].to_u64() +
+        s.bases[3].to_u64() + s.bases[4].to_u64() + s.deletions.to_u64()
+}
+
+/// Number of admitted alignments covering this position before filtering
+/// or masking, including deletions and reference skips.
+@inline(always)
+pub fn Summary.raw_depth(s: Summary) -> u64 {
+    s.depth() + s.skips.to_u64() + s.failed.to_u64() + s.masked.to_u64()
+}
+
+// Signed differences for deletions, skips, failures and two forms of
+// masking. A nonempty contribution requires at least one four-byte CIGAR
+// word in the u32 byte budget, so a single delta fits in an i32.
+@derive(Copy)
+priv struct Cell {
+    priv bases: [u32; 5] = [0; 5]
+    priv ins: u32 = 0
+    priv delta: [i32; 5] = [0; 5]
+}
+
+/// Streaming per-base counts without read-name grouping. Reads must come
+/// from one reference, sorted by position. A failure requires reset().
+pub struct Counter {
+    priv begin: u32 = 0
+    priv end: u32 = 0
+    priv admit: Admission
+    priv ids: buf<u32>
+    priv pages: Vec<buf<Cell>>
+    priv free: Vec<u32>
+    priv next: u64 = 0
+    priv carry: [i32; 5] = [0; 5]
+    priv finished: bool = true
+}
+
+/// Configure the same read admission limit and logical payload cap as
+/// Store.admit and Store.new. Call reset to start each region.
+pub fn Counter.new(limit: u32, max_bytes: u32) -> Counter {
+    Counter { admit: admission(limit, max_bytes), ids: std.buf.filled<u32>(0, 0), pages: [], free: [] }
+}
+
+/// Start a new zero-based, half-open region. Requires begin <= end.
+pub fn Counter.reset(mut c: Counter, begin: u32, end: u32) {
+    assert begin <= end
+    c.begin = begin
+    c.end = end
+    restart(mut c.admit)
+    let n = ((end - begin).to_u64() + PAGE - 1) >> SHIFT
+    if c.ids.len() < n { c.ids = std.buf.filled<u32>(n, 0) }
+    else if !c.finished { c.ids.fill(0) }
+    c.free.clear()
+    for i in 0..c.pages.len() { c.free.push(i.to_u32()) }
+    c.next = 0
+    c.carry = [0; 5]
+    c.finished = false
+}
+
+priv fn allocate(mut c: Counter, page: u64) -> u64 {
+    let id = c.pages.len()
+    if c.free.len() != 0 {
+        let i = c.free.len() - 1
+        id = c.free[i].to_u64()
+        c.free.truncate(i)
+        c.pages[id].fill(Cell {})
+    } else {
+        c.pages.push(std.buf.filled<Cell>(PAGE, Cell {}))
+        // Reset can follow a failed callback before any page was released.
+        c.free.reserve(c.pages.len())
+    }
+    c.ids.set(page, id.to_u32() + 1)
+    id
+}
+
+@inline
+priv fn page_id(mut c: Counter, pos: u64) -> u64 {
+    let page = pos >> SHIFT
+    let found = c.ids.get(page)
+    if found == 0 { allocate(mut c, page) } else { found.to_u64() - 1 }
+}
+
+priv fn emit_page(cells: [Cell], start: u64, mut carry: [i32; 5],
+    visit: (u32, Summary) -> () fails E) fails E {
+    for i in 0..cells.len() {
+        let cell = cells[i]
+        for j in 0..5 { carry[j] += cell.delta[j] }
+        let row = Summary { bases: cell.bases, insertions: cell.ins,
+            deletions: carry[0].to_u32(), skips: carry[1].to_u32(), failed: carry[2].to_u32(),
+            masked: (carry[3] + carry[4]).to_u32(), resolved: carry[4].to_u32() }
+        if row.raw_depth() != 0 { visit((start + i).to_u32(), row)? }
+    }
+}
+
+priv fn drain(mut c: Counter, before: u64, visit: (u32, Summary) -> () fails E) fails E {
+    let n = (c.end - c.begin).to_u64()
+    while c.next < before {
+        let first = c.next << SHIFT
+        let start = c.begin.to_u64() + first
+        let len = std.num.min(PAGE, n - first)
+        let id = c.ids.get(c.next)
+        if id != 0 {
+            let index = id.to_u64() - 1
+            emit_page(c.pages[index].slice(0, len), start, mut c.carry, visit)?
+            c.ids.set(c.next, 0)
+            c.free.push(index.to_u32())
+        } else if c.carry[0] != 0 || c.carry[1] != 0 || c.carry[2] != 0 || c.carry[3] != 0 || c.carry[4] != 0 {
+            let row = Summary { bases: [0; 5], insertions: 0, deletions: c.carry[0].to_u32(),
+                skips: c.carry[1].to_u32(), failed: c.carry[2].to_u32(),
+                masked: (c.carry[3] + c.carry[4]).to_u32(), resolved: c.carry[4].to_u32() }
+            for i in 0..len { visit((start + i).to_u32(), row)? }
+        }
+        c.next += 1
+    }
+}
+
+/// Emit all remaining nonempty positions, including skips and failures.
+pub fn Counter.finish(mut c: Counter, visit: (u32, Summary) -> () fails E) fails E {
+    assert !c.finished
+    drain(mut c, ((c.end - c.begin).to_u64() + PAGE - 1) >> SHIFT, visit)?
+    c.finished = true
+}

@@ -1,0 +1,118 @@
+{
+  "command": "base-depth",
+  "chunksize": 1000000,
+  "mates": true,
+  "buffer_gb": null,
+  "machine": "x86_64",
+  "platform": "Linux",
+  "affinity": [
+    7
+  ],
+  "executables": {
+    "Blood": "701c732a18be83f77b676babfd65be62c220ef149d4e9b06802a8f7065b27109",
+    "Rust": "e90e02ee4294b5faf1aa3d54a7c607a7868a589aaecbd89414d675fe36c9ea64",
+    "Goose": "aa4be436080b5b8949c1e7e3bbf68feaf70b426cef3f717cded6f090e9c50850"
+  },
+  "results": [
+    {
+      "input": "spread.bam",
+      "input_sha256": "4626f47a970c7b739e804651518c8f70b5aad003252c007e7e9467d068cf5d6a",
+      "threads": 1,
+      "outputs": {
+        "Blood": [
+          "f0e5d651f396d00ea28acdb6ec1b8aaeaa436e6a180d3e8167177c1e28f7edda",
+          52721970
+        ],
+        "Rust": [
+          "f0e5d651f396d00ea28acdb6ec1b8aaeaa436e6a180d3e8167177c1e28f7edda",
+          52721970
+        ],
+        "Goose": [
+          "f0e5d651f396d00ea28acdb6ec1b8aaeaa436e6a180d3e8167177c1e28f7edda",
+          52721970
+        ]
+      },
+      "samples_ns": {
+        "Blood": [
+          281057914,
+          281264477,
+          280417135,
+          274839796,
+          280294044
+        ],
+        "Rust": [
+          1482579495,
+          1480184032,
+          1483915126,
+          1481204728,
+          1496251370
+        ],
+        "Goose": [
+          446256228,
+          446666944,
+          448002462,
+          447015089,
+          447078499
+        ]
+      },
+      "max_rss_kib": {
+        "Blood": 4608,
+        "Rust": 380876,
+        "Goose": 101632
+      }
+    },
+    {
+      "input": "cluster.bam",
+      "input_sha256": "6b09397accfbe601f35e716d3e57e27b809e1c6679c840b4f821cb09524b0196",
+      "threads": 1,
+      "outputs": {
+        "Blood": [
+          "eba173cbfeefd8e3943f6594c061e12ad550cef477888989d7251f807749255c",
+          651375
+        ],
+        "Rust": [
+          "eba173cbfeefd8e3943f6594c061e12ad550cef477888989d7251f807749255c",
+          651375
+        ],
+        "Goose": [
+          "eba173cbfeefd8e3943f6594c061e12ad550cef477888989d7251f807749255c",
+          651375
+        ]
+      },
+      "samples_ns": {
+        "Blood": [
+          315702612,
+          314738778,
+          315716442,
+          314266382,
+          318394160
+        ],
+        "Rust": [
+          1314234040,
+          1291287298,
+          1293442528,
+          1260925902,
+          1259704254
+        ],
+        "Goose": [
+          348667595,
+          348029757,
+          348943520,
+          349048351,
+          353801558
+        ]
+      },
+      "max_rss_kib": {
+        "Blood": 5120,
+        "Rust": 182948,
+        "Goose": 51200
+      }
+    }
+  ],
+  "generator": {
+    "reads": 100000,
+    "axes": 1,
+    "pysam": "0.24.1",
+    "seed": 137
+  }
+}

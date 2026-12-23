@@ -1,0 +1,38 @@
+<div id="bench">
+  <div class="selectors">
+    <label>Benchmark<select id="suite"></select></label>
+    <label>Compare with<select id="against"></select></label>
+    <label>Metric<select id="metric"></select></label>
+  </div>
+  <p id="method"></p>
+  <div class="subsets">
+    <div id="sections" role="group" aria-label="Workload group"></div>
+    <label id="thread-choice" hidden>Threads <select id="budget"></select></label>
+  </div>
+  <div class="filter">
+    <input type="search" id="workload" aria-label="Filter workloads" placeholder="Filter workloads">
+    <select id="order" aria-label="Sort workloads">
+      <option value="file">Report order</option>
+      <option value="low">Smallest ratio first</option>
+      <option value="high">Largest ratio first</option>
+      <option value="cost">Highest Blood cost first</option>
+    </select>
+    <label><input type="checkbox" id="losses"> <span>Blood slower</span></label>
+    <label id="overlap-choice" hidden><input type="checkbox" id="overlap"> Time ranges overlap</label>
+  </div>
+  <div class="summary">
+    <div id="counts" role="status" aria-live="polite"></div>
+    <div class="actions">
+      <a id="view-link" href="#bench">Link to view</a>
+      <button type="button" id="export">Save CSV</button>
+      <button type="button" id="reset">Reset filters</button>
+    </div>
+  </div>
+  <div id="scale-view" hidden></div>
+  <p id="units"></p>
+  <div class="tablewrap">
+    <table aria-describedby="units"><thead></thead><tbody></tbody></table>
+  </div>
+  <p id="empty" hidden>No matching workloads. Clear the search or change the filters.</p>
+  <div id="samples"></div>
+</div>

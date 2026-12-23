@@ -1,0 +1,194 @@
+namespace seqair
+
+@inline
+priv fn lower_bound(bins: [Bin], number: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = bins.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if bins[mid].number.to_u64() < number { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+// BAI uses a 16 KiB linear index. CSI stores a lower bound in the
+// smallest indexed bin containing the left edge of the query.
+priv fn minimum(index: Index, entry: ReferenceBins, bins: [Bin], begin: u64) -> u64 {
+    if !index.csi {
+        let window = begin >> 14
+        if window < entry.count { return index.offsets[entry.linear + window] }
+        return 0
+    }
+    let node = first_bin(index.depth) + (begin >> index.min_shift)
+    loop {
+        let i = lower_bound(bins, node)
+        if i < bins.len() && bins[i].number.to_u64() == node { return bins[i].loffset }
+        if node == 0 { return 0 }
+        node = (node - 1) / 8
+    }
+}
+
+@inline
+priv fn candidates(index: Index, bins: [Bin], level: u64, begin: u32, end: u32) -> (u64, u64) {
+    let shift = index.min_shift + 3 * (index.depth - level)
+    let first = first_bin(level) + (begin.to_u64() >> shift)
+    let last = first_bin(level) + ((end.to_u64() - 1) >> shift)
+    (lower_bound(bins, first), last)
+}
+
+/// Conservative scheduling hint for a half-open region. False excludes
+/// all hits. Coarse bins can produce false positives. Invalid coordinates
+/// return true so the ordinary query still reports the error.
+pub fn Index.may_overlap(index: Index, tid: u32, begin: u32, end: u32) -> bool {
+    let limit = 1u64 << (index.min_shift + 3 * index.depth)
+    if tid.to_u64() >= index.refs.len() || begin > end || end.to_u64() > limit { return true }
+    let entry = index.refs[tid.to_u64()]
+    if entry.first == entry.stop || begin == end { return false }
+    let bins = index.bins.view_of()[entry.first..entry.stop]
+    for level in 0..=index.depth {
+        let (at, last) = candidates(index, bins, level, begin, end)
+        if at < bins.len() && bins[at].number.to_u64() <= last { return true }
+    }
+    false
+}
+
+/// Replace out with ordered, non-overlapping candidate file ranges for
+/// [begin, end). Filter individual records before reporting an overlap.
+pub fn Index.query(index: Index, tid: u32, begin: u32, end: u32, mut out: Vec<Chunk>) fails { Error } {
+    out.clear()
+    let limit = 1u64 << (index.min_shift + 3 * index.depth)
+    if tid.to_u64() >= index.refs.len() || begin > end || end.to_u64() > limit { fail Error.InvalidRegion }
+    if begin == end { return }
+    let entry = index.refs[tid.to_u64()]
+    if entry.first == entry.stop { return }
+    let bins = index.bins.view_of()[entry.first..entry.stop]
+    let floor = minimum(index, entry, bins, begin.to_u64())
+    for level in 0..=index.depth {
+        let (at, last) = candidates(index, bins, level, begin, end)
+        while at < bins.len() && bins[at].number.to_u64() <= last {
+            let bin = bins[at]
+            for i in bin.first..bin.stop {
+                let part = index.chunks[i]
+                if part.end > floor { out.push(Chunk { begin: std.num.max(part.begin, floor), end: part.end }) }
+            }
+            at += 1
+        }
+    }
+    if out.len() < 2 { return }
+    out.sort_unstable()
+    let kept: u64 = 1
+    for i in 1..out.len() {
+        let part = out[i]
+        if part.begin <= out[kept - 1].end {
+            out[kept - 1].end = std.num.max(part.end, out[kept - 1].end)
+        } else {
+            out[kept] = part
+            kept += 1
+        }
+    }
+    out.truncate(kept)
+}
+
+/// Reusable region cursor for one reader. A new fetch replaces any
+/// unfinished query and retains storage for its candidate ranges.
+pub struct Cursor {
+    priv chunks: Vec<Chunk>
+    priv tid: u32 = 0
+    priv begin: u32 = 0
+    priv end: u32 = 0
+    priv next_chunk: u64 = 0
+    priv stop: u64 = 0
+    priv previous: u64 = 0
+}
+
+/// Empty cursor. Initialize a query with Reader.fetch before reading it.
+pub fn Cursor.new() -> Cursor { Cursor { chunks: [] } }
+
+/// Plan a zero-based half-open query on a coordinate-sorted indexed BAM.
+pub fn Reader.fetch(r: Reader, index: Index, mut cursor: Cursor, tid: u32, begin: u32, end: u32) fails { Error } {
+    r.records.fetch(index, mut cursor, tid, begin, end)?
+}
+
+/// Read the next overlapping record, irrespective of SAM flags and MAPQ.
+pub fn Reader.next_in(mut r: Reader, mut cursor: Cursor) -> Option<Record> from { r }
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    r.records.next_in(mut cursor)?
+}
+
+/// Plan a zero-based half-open query. The first next_in performs the seek.
+/// Requires a matching coordinate-sorted BAM and index.
+pub fn Records.fetch(r: Records, index: Index, mut cursor: Cursor, tid: u32, begin: u32, end: u32) fails { Error } {
+    cursor.next_chunk = 0
+    cursor.stop = 0
+    cursor.previous = 0
+    cursor.chunks.clear()
+    if r.references != index.len() { fail Error.Index }
+    index.query(tid, begin, end, mut cursor.chunks)?
+    cursor.tid = tid
+    cursor.begin = begin
+    cursor.end = end
+}
+
+@inline
+priv fn ready(mut r: Records, mut cursor: Cursor) -> bool
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, bgzf.Error } {
+    if cursor.stop != 0 && r.tell() < cursor.stop { return true }
+    if cursor.next_chunk == cursor.chunks.len() { return false }
+    let part = cursor.chunks[cursor.next_chunk]
+    cursor.next_chunk += 1
+    r.seek(part.begin)?
+    cursor.stop = part.end
+    true
+}
+
+@inline(always)
+priv fn accepts(mut cursor: Cursor, rec: Record) -> bool fails { Error } {
+    if rec.tid < 0 || rec.pos < 0 { return false }
+    let tid = rec.tid.to_u32()
+    let pos = rec.pos.to_u32()
+    let coordinate = (tid.to_u64() << 32) | pos.to_u64()
+    if coordinate < cursor.previous { fail Error.Unsorted }
+    cursor.previous = coordinate
+    if tid > cursor.tid || (tid == cursor.tid && pos >= cursor.end) {
+        cursor.next_chunk = cursor.chunks.len()
+        cursor.stop = 0
+        return false
+    }
+    tid == cursor.tid && rec.end > cursor.begin
+}
+
+/// Read the next overlapping record, irrespective of SAM flags and MAPQ.
+/// Do not interleave other reads or seeks with this cursor on the same reader.
+pub fn Records.next_in(mut r: Records, mut cursor: Cursor) -> Option<Record> from { r }
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    while ready(mut r, mut cursor)? {
+        let .Some(rec) = r.next()? else { fail Error.Truncated }
+        if accepts(mut cursor, rec)? { return .Some(rec) }
+    }
+    .None
+}
+
+/// Visit all remaining hits. Records borrow the input for the duration
+/// of the callback. Start a new fetch after any failure.
+pub fn Records.visit_in(mut r: Records, mut cursor: Cursor, visit: |Record| -> () fails E)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error, E } {
+    while ready(mut r, mut cursor)? {
+        let first = frame_size(mut r)?
+        if first == 0 { fail Error.Truncated }
+        // Process contiguous records together. At the last indexed
+        // block or across blocks, check the offset again after one record.
+        let limit = std.num.max(first, r.source.buffer_before(cursor.stop).len())
+        let block = r.source.buffer()
+        let at: u64 = 0
+        while at + 4 <= limit {
+            let begin = at + 4
+            let end = begin + std.bytes.load_u32_le(block, at).to_u64()
+            if end > limit { break }
+            let record = parse_body(block[begin..end], r.references, mut r.plans.view_of_mut())?
+            at = end
+            if accepts(mut cursor, record)? { visit(record)? }
+            else if cursor.stop == 0 { break }
+        }
+        r.source.consume(at)
+    }
+}

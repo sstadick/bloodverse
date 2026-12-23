@@ -1,0 +1,11 @@
+Package {
+    name: "regions"
+    caps: [.Fs, .Stdio, .Scheduler]
+    test_caps: [.Env]
+    deps: [
+        Dep { name: "bgzf", caps: [.Fs, .Stdio, .Scheduler], source: .Path { path: "../bgzf" } }
+        Dep { name: "bstr", source: .Path { path: "../bstr" } }
+        Dep { name: "intervals", source: .Path { path: "../intervals" } }
+        Dep { name: "io", caps: [.Fs, .Stdio], source: .Path { path: "../io" } }
+    ]
+}

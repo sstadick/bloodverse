@@ -1,0 +1,62 @@
+namespace bgzf
+
+test "GZI boundaries, full blocks, empty blocks and malformed lengths" {
+    let data: Vec<u8> = []
+    data.push_u64_le(4)
+    for n in [0u64, 0, 200, 65536, 228, 65536, 288, 67700] { data.push_u64_le(n) }
+    let index = parse_gzi(data)?
+    assert index.locate(0)? == 0
+    assert index.locate(65535)? == 65535
+    assert index.locate(65536)? == virtual_offset(228, 0)?
+    assert index.locate(67699)? == virtual_offset(228, 2163)?
+    assert index.locate(67700)? == virtual_offset(288, 0)?
+    let bad = try index.locate(67700 + 65536)
+    assert bad is .Err(Error.InvalidOffset)
+    for i in 0..data.len() {
+        let cut = try parse_gzi(data.view_of()[..i])
+        assert cut is .Err(Error.InvalidOffset)
+    }
+    data.put_u64_le(40, 199)
+    let order = try parse_gzi(data)
+    assert order is .Err(Error.InvalidOffset)
+    data.put_u64_le(40, 228)
+    data.put_u64_le(48, 65535)
+    let backwards = try parse_gzi(data)
+    assert backwards is .Err(Error.InvalidOffset)
+    data.put_u64_le(48, 131073)
+    let long = try parse_gzi(data)
+    assert long is .Err(Error.InvalidOffset)
+}
+
+test "collect .gzi during lookahead across blocks and seek through the resulting index" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("data.bgz")?
+        let w = Writer.create(path, 1)?
+        try {
+            for part in ["abc", "DEFG", "h", "ijk"] { w.write(part)?; w.flush()? }
+        } catch { e => { w.abort(); fail e } }
+        w.close()?
+        let r = Reader.open(path)?
+        defer r.close_quiet()
+        r.start_index()?
+        let incomplete = try r.take_index()
+        assert incomplete is .Err(Error.InvalidOffset)
+        try { r.seek(0)?; assert false }
+        catch { Error.InvalidOffset => assert r.tell() == 0, e => fail e }
+        assert std.bytes.eq(r.peek(6)?, "abcDEF")
+        r.consume(5)
+        assert std.bytes.eq(r.peek(7)?, "FGhijk")
+        let index = r.take_index()?
+        let encoded = std.bytes.Bytes.new()
+        index.encode(mut encoded)
+        assert encoded.len() == 56 && std.bytes.load_u64_le(encoded, 0) == 3
+        let decoded = parse_gzi(encoded)?
+        for i in [3u64, 5, 0, 10, 7, 6] {
+            let at = decoded.locate(i)?
+            r.seek(at)?
+            assert r.peek(1)?[0] == b"abcDEFGhijk"[i]
+        }
+    }
+}

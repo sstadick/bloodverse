@@ -1,0 +1,65 @@
+namespace bstr
+
+test "arbitrary byte strings get stable dense IDs through table growth" {
+    let pool = Interner.new()
+    assert pool.len() == 0 && pool.lookup("") is .None
+    assert pool.intern("")? == 0 && pool.intern("")? == 0
+    assert pool.intern(b"\xff\0")? == 1
+    assert pool.intern(b"\xff")? == 2
+    assert pool.intern(b"\xff\0\0")? == 3
+    let key = std.bytes.Bytes.new()
+    for i in 0..8192 {
+        key.clear()
+        key.push_str("repeat:")
+        key.push_u32_le(i.to_u32())
+        assert pool.lookup(key) is .None
+        let id = pool.intern(key)?
+        assert id.to_u64() == i + 4
+        key.set(0, 'x')
+        assert pool.lookup(key) is .None && pool.get(id)[0] == 'r'
+    }
+    for i in 0..8192 {
+        let n = (i * 3399) & 8191
+        key.clear()
+        key.push_str("repeat:")
+        key.push_u32_le(n.to_u32())
+        let .Some(id) = pool.lookup(key) else { assert false; return }
+        assert id.to_u64() == n + 4
+        assert pool.intern(key)? == id && equal(pool.get(id), key)
+    }
+    assert pool.len() == 8196
+    assert pool.get(0).len() == 0 && equal(pool.get(1), b"\xff\0")
+    assert pool.intern(b"\xff")? == 2
+    pool.clear()
+    assert pool.len() == 0 && pool.lookup("") is .None
+    assert pool.intern(key)? == 0 && equal(pool.get(0), key)
+    assert pool.intern("")? == 1 && pool.get(1).len() == 0
+}
+
+test "distinct keys with identical initial slots remain distinct after clearing" {
+    let pool = Interner.new()
+    let keys: Vec<u64> = []
+    let data = std.bytes.Bytes.new()
+    for i in 0..4096 {
+        data.clear()
+        data.push_u64_le(i)
+        if (std.hash.wyhash(data, 0) & 63) != 63 { continue }
+        keys.push(i)
+        if keys.len() == 16 { break }
+    }
+    assert keys.len() == 16
+    for j in 0..3 {
+        pool.clear()
+        for k in 0..keys.len() {
+            data.clear()
+            data.push_u64_le(keys[(k + j) % keys.len()])
+            assert pool.intern(data)?.to_u64() == k
+        }
+        for i in 0..keys.len() {
+            data.clear()
+            data.push_u64_le(keys[(i + j) % keys.len()])
+            let .Some(id) = pool.lookup(data) else { assert false; return }
+            assert id.to_u64() == i && equal(pool.get(id), data)
+        }
+    }
+}

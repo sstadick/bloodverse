@@ -1,0 +1,123 @@
+namespace admission_bench
+
+// Build a store of sorted spans. Only start and end matter for admission.
+// Each record has one match operation and no sequence or qualities.
+priv fn fixture(n: u64, stride: u32, repeats: u32, scale: u32) -> pileup.Store fails { pileup.Error, seqair.Error } {
+    let records = pileup.Store.new(std.u32.MAX)
+    let body = Vec.filled<u8>(38, 0)
+    body[8] = 2
+    body[12] = 1
+    body[32] = 'q'
+    let rng = std.rand.seeded(951)
+    for i in 0..n {
+        let pos = i.to_u32() / repeats * stride
+        let size = (75 + rng.below(151).to_u32()) * scale
+        body.put_u32_le(4, pos)
+        body.put_u32_le(34, size << 4)
+        assert records.push(seqair.parse_record(body, 1)?)?
+    }
+    records
+}
+
+// std.BinaryHeap is a max-heap. Reverse exposes the earliest end.
+// A start that advances the cursor admits its first record, even at capacity.
+// The initial position of the first reference is already current.
+priv fn eager(records: pileup.Store, limit: u32, mut heap: std.BinaryHeap<std.Reverse<u32>>,
+    mut admitted: buf<bool>) -> u64 {
+    heap.clear()
+    let previous: u32 = 0
+    let rejected: u64 = 0
+    for i in 0..records.len() {
+        let r = records.read(i)
+        if previous != r.start {
+            while heap.peek_cloned() is .Some(top) {
+                if top.value >= r.start { break }
+                let _ = heap.pop()
+            }
+        }
+        let include = previous != r.start || heap.len() < limit.to_u64()
+        admitted.set(i, include)
+        if include {
+            heap.push(std.Reverse.new(r.end))
+            previous = r.start
+        } else {
+            rejected += 1
+        }
+    }
+    rejected
+}
+
+@overflow(wrap)
+priv fn verify(records: pileup.Store, admitted: buf<bool>) -> u64 {
+    let sum: u64 = 0
+    for i in 0..records.len() {
+        let included = records.admitted(i)
+        assert admitted.get(i) == included
+        sum = sum * 16777619 + (if included { i + 1 } else { 0 })
+    }
+    sum
+}
+
+priv fn measure(work: || -> u64, rejected: u64) -> u64 {
+    let start = std.perf.now_ns()
+    let result = work().black_box()
+    let elapsed = std.perf.now_ns() - start
+    assert result == rejected
+    elapsed
+}
+
+priv fn compare(label: str, stride: u32, repeats: u32, scale: u32)
+    needs { std.sys.Stdio } fails { pileup.Error, seqair.Error, std.sys.IoError } {
+    let n: u64 = 200000
+    let records = fixture(n, stride, repeats, scale)?
+    let admitted = std.buf.filled<bool>(n, false)
+    let heap = std.BinaryHeap.new<std.Reverse<u32>>()
+    for limit in [64u32, 512, 100000] {
+        let rejected = eager(records, limit, mut heap, mut admitted)
+        assert records.admit(limit) == rejected
+        let sum = verify(records, admitted)
+        let mine: Vec<u64> = []
+        let std_times: Vec<u64> = []
+        for round in 0..11 {
+            for i in 0..2 {
+                if (round + i) % 2 == 0 {
+                    mine.push(measure({ => records.admit(limit) }, rejected))
+                } else {
+                    std_times.push(measure({ => eager(records, limit, mut heap, mut admitted) }, rejected))
+                }
+            }
+            assert verify(records, admitted) == sum
+        }
+        mine.sort()
+        std_times.sort()
+        let elapsed = mine[5]
+        let stock = std_times[5]
+        let bytes = n * 8
+        std.sys.Stdio.write_out("$label-$limit\t$bytes\t$sum\t1\t$elapsed\t$stock\n")?
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            std.sys.Stdio.write_out("workload\tbytes\tcheck\treps\tpileup_ns\tstd_ns\n")?
+            compare("spread", 4, 1, 1)?
+            compare("groups", 1, 4, 1)?
+            compare("dense", 1, 32, 1)?
+            compare("long", 1, 1, 100)?
+            0
+        } catch {
+            std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$path: $kind"); 1 }
+            pileup.Error.Order | pileup.Error.TooLarge => {
+                std.sys.Stdio.eprintln("Could not store the generated spans")
+                1
+            }
+            seqair.Error.Unsorted | seqair.Error.InvalidRegion | seqair.Error.Index | seqair.Error.MissingIndex |
+            seqair.Error.Record | seqair.Error.Auxiliary | seqair.Error.Header |
+            seqair.Error.Truncated | seqair.Error.Cigar => {
+                std.sys.Stdio.eprintln("Invalid synthetic record")
+                1
+            }
+        }
+    }
+}

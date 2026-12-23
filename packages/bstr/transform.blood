@@ -1,0 +1,192 @@
+namespace bstr
+
+/// Replace all non-overlapping matches from the left in a new buffer.
+pub fn replace(s: [u8], from: [u8], to: [u8]) -> std.bytes.Bytes {
+    replacen(s, from, to, std.u64.MAX)
+}
+
+/// Replace at most n matches. An empty pattern matches at every byte boundary.
+pub fn replacen(s: [u8], from: [u8], to: [u8], n: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    if from.len() != 1 || to.len() > 4 || s.len() < 128 { out.reserve(s.len()) }
+    replacen_into(s, from, to, n, mut out)
+    out
+}
+
+/// Append the replaced bytes without clearing out.
+pub fn replace_into(s: [u8], from: [u8], to: [u8], mut out: std.bytes.Bytes) {
+    replacen_into(s, from, to, std.u64.MAX, mut out)
+}
+
+/// Append the result of at most n substitutions. Pass a separate output buffer.
+pub fn replacen_into(s: [u8], from: [u8], to: [u8], n: u64, mut out: std.bytes.Bytes) {
+    if from.len() == 1 && to.len() <= 4 && s.len() >= 128 {
+        replace_byte(s, from[0], to, n, mut out)
+        return
+    }
+    let matches = find_iter(s, from)
+    let start: u64 = 0
+    for i in 0..n {
+        let .Some(pos) = matches.next() else { break }
+        out.push_bytes(s[start..pos])
+        out.push_bytes(to)
+        start = pos + from.len()
+    }
+    out.push_bytes(s[start..])
+}
+
+// With one output byte and no limit, substitute in parallel. Otherwise
+// count first so a growing replacement needs just one reservation.
+@inline(never)
+priv fn replace_byte(s: [u8], byte: u8, to: [u8], limit: u64, mut out: std.bytes.Bytes) {
+    if limit == 0 { out.push_bytes(s); return }
+    if to.len() == 1 && limit >= s.len() {
+        let target = to[0]
+        let _ = out.write_spare(s.len()) { w =>
+            let i: u64 = 0
+            w.push_with(s.len()) {
+                let b = s[i]
+                i = i.wrapping_add(1)
+                if b == byte { target } else { b }
+            }
+        }
+        return
+    }
+    let count = std.num.min(limit, std.bytes.count_byte(s, byte))
+    if count == 0 { out.push_bytes(s); return }
+    let size = s.len() - count + count * to.len()
+    if size == 0 { return }
+    // Sparse delimiters leave long runs for bulk copies. Appending these
+    // directly also avoids zero-filling the destination before copying.
+    if count < s.len() / 128 {
+        out.reserve(size)
+        let start: u64 = 0
+        let state = Delimiters {}
+        for j in 0..count {
+            let at = next_delimiter(mut state, s, start, byte)
+            out.push_bytes(s[start..at])
+            out.push_bytes(to)
+            start = at + 1
+        }
+        out.push_bytes(s[start..])
+        return
+    }
+    let offset = out.len()
+    out.resize(offset + size, 0)
+    let dst = out.slice_mut(offset, offset + size)
+    fill_replacements(s, byte, to, count, mut dst)
+}
+
+// Keep a four-byte patch as one fixed-width store even in callers where
+// the compiler chooses to leave generic slice copies out of line.
+@inline(always)
+priv fn copy_patch(mut dst: [u8], patch: [u8]) {
+    for k in 0..4 { dst[k] = patch[k] }
+}
+
+// The allocation size and append offset were checked above. There is
+// exactly one replacement for each of the next count delimiter bits.
+@inline(always)
+@overflow(wrap)
+priv fn fill_replacements(s: [u8], byte: u8, to: [u8], count: u64, mut dst: [u8]) {
+    let size = dst.len()
+    let patch: [u8; 4] = [0; 4]
+    for i in 0..to.len() { patch[i] = to[i] }
+    let state = Delimiters {}
+    let start: u64 = 0
+    let at: u64 = 0
+    for j in 0..count {
+        let pos = next_delimiter(mut state, s, start, byte)
+        let n = pos - start
+        // For short runs use two fixed-size copies. Subsequent writes
+        // overwrite the extra bytes. Both copies must fit inside dst.
+        if n <= 32 && s.len() - start >= 32 && size - at >= 36 {
+            std.simd.u8x32.store(std.simd.u8x32.load(s, start), mut dst, at)
+            copy_patch(mut dst[at + n..at + n + 4], patch)
+        } else {
+            let _ = std.slice.copy_bytes(mut dst[at..at + n], s[start..pos])
+            let _ = std.slice.copy_bytes(mut dst[at + n..at + n + to.len()], to)
+        }
+        at += n + to.len()
+        start = pos + 1
+    }
+    let _ = std.slice.copy_bytes(mut dst[at..], s[start..])
+}
+
+/// Copy s n times into a single allocation. The total must fit in memory.
+pub fn repeatn(s: [u8], n: u64) -> std.bytes.Bytes {
+    let total = s.len() * n
+    let out = std.bytes.Bytes.with_capacity(total)
+    if total == 0 { return out }
+    out.push_bytes(s)
+    let _ = out.write_spare(total - s.len()) { w =>
+        w.copy_within(s.len(), total - s.len())
+    }
+    out
+}
+
+/// Reverse a writable slice in place.
+pub fn reverse_bytes(mut s: [u8]) {
+    let end = s.len()
+    for i in 0..(end / 2) {
+        let j = end - 1 - i
+        let t = s[i]
+        s[i] = s[j]
+        s[j] = t
+    }
+}
+
+/// Reverse scalar order, preserving each malformed subpart byte-for-byte.
+pub fn reverse_chars(mut s: [u8]) {
+    let i: u64 = 0
+    while i < s.len() {
+        i = std.bytes.find_non_ascii(s, i, s.len())
+        if i == s.len() { break }
+        let (_, len) = decode_utf8_lossy(s[i..])
+        if len > 1 { reverse_bytes(mut s[i..i + len]) }
+        i += len
+    }
+    reverse_bytes(mut s)
+}
+
+@inline
+priv fn flip_letters(mut s: [u8], first: u8, last: u8) {
+    let i: u64 = 0
+    while s.len() - i >= 32 {
+        let v = std.simd.u8x32.load(s, i)
+        let mask = (v >= first) & (v <= last)
+        let toggled = v ^ std.simd.u8x32.splat(32)
+        std.simd.u8x32.store(std.simd.u8x32.select(mask, toggled, v), mut s, i)
+        i += 32
+    }
+    while i < s.len() {
+        if s[i] >= first && s[i] <= last { s[i] = s[i] ^ 32 }
+        i += 1
+    }
+}
+
+/// Lowercase ASCII letters in place. Non-ASCII bytes remain unchanged.
+pub fn make_ascii_lowercase(mut s: [u8]) { flip_letters(mut s, 'A', 'Z') }
+
+/// Uppercase ASCII letters in place. Non-ASCII bytes remain unchanged.
+pub fn make_ascii_uppercase(mut s: [u8]) { flip_letters(mut s, 'a', 'z') }
+
+@inline
+priv fn flipped(s: [u8], first: u8, last: u8) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let _ = out.write_spare(s.len()) { w =>
+        let i: u64 = 0
+        w.push_with(s.len()) {
+            let b = s[i]
+            i = i.wrapping_add(1)
+            if b >= first && b <= last { b ^ 32 } else { b }
+        }
+    }
+    out
+}
+
+/// Return a new buffer with only ASCII letters lowercased.
+pub fn to_ascii_lowercase(s: [u8]) -> std.bytes.Bytes { flipped(s, 'A', 'Z') }
+
+/// Return a new buffer with only ASCII letters uppercased.
+pub fn to_ascii_uppercase(s: [u8]) -> std.bytes.Bytes { flipped(s, 'a', 'z') }

@@ -1,0 +1,93 @@
+namespace pileup
+
+priv fn body(pos: u32, words: [u32], with_bases: bool) -> Vec<u8> {
+    let data = Vec.filled<u8>(32, 0)
+    data.put_u32_le(4, pos)
+    data[8] = 2
+    data[9] = 41
+    data[12] = words.len().to_u8()
+    if with_bases { data[16] = 7 }
+    data.push_bytes(b"q\x00")
+    for word in words { data.push_u32_le(word) }
+    if with_bases { data.push_bytes(b"\x12\x48\xf1\x20\x00\x01\x02\x03\x04\x05\x06") }
+    data
+}
+
+priv fn add(mut s: Store, pos: u32, words: [u32], bases: bool) fails { Error, seqair.Error } {
+    let raw = body(pos, words, bases)
+    assert s.push(seqair.parse_record(raw, 1)?)?
+}
+
+@budget(max_heap_allocs: 0)
+priv fn clipped(s: Store, mut scratch: Scratch) {
+    let seen: u32 = 0
+    s.columns(102, 106, mut scratch) { pos, entries =>
+        assert entries.len() == 2 && entries[0].read == 0 && entries[1].read == 1
+        assert entries[1].base == 'N' && entries[1].qpos == -1 && entries[1].quality == 255
+        if seen == 0 { assert pos == 102 && entries[0].base == 'A' && entries[0].indel == -2 }
+        seen += 1
+    }
+    assert seen == 4
+}
+
+test "packed odd-length read, padding, clips, insertion, deletion, skip, missing bases and sparse jumps" {
+    let s = Store.new(1000)
+    // 1S2M1P1I1P1I1=2D1N1X1H
+    add(mut s, 100, [20, 32, 22, 17, 22, 17, 23, 34, 19, 24, 21], true)?
+    add(mut s, 102, [64], false)?
+    add(mut s, 102, [49], false)?
+    add(mut s, 2000000000, [16], false)?
+    assert s.len() == 4 && s.reference_id() == 0 && s.payload_bytes() == 74
+    assert std.bytes.eq(s.name(0), "q") && s.read(0).mapq == 41 && s.read(0).end == 107
+    let scratch = Scratch.new()
+    let n: u64 = 0
+    s.columns(0, std.u32.MAX, mut scratch) { pos, entries =>
+        let e = entries[0]
+        if n < 7 { assert pos.to_u64() == n + 100 && e.read == 0 }
+        match n {
+            0 => assert e.qpos == 1 && e.base == 'C' && e.quality == 1 && e.indel == 0
+            1 => assert e.qpos == 2 && e.base == 'G' && e.quality == 2 && e.indel == 2
+            2 => assert e.qpos == 5 && e.base == 'A' && e.quality == 5 && e.indel == -2
+            3 | 4 => assert e.op == .Deletion && e.qpos == -1
+            5 => assert e.op == .RefSkip && e.qpos == -1
+            6 => assert e.op == .Base && e.base == 'C' && e.quality == 6
+            _ => assert n == 7 && pos == 2000000000 && e.read == 3
+        }
+        n += 1
+    }
+    assert n == 8
+    clipped(s, mut scratch)
+    clipped(s, mut scratch)
+}
+
+test "max depth is decided by start, retained ends and whole reads" {
+    let s = Store.new(1000)
+    for pos in [0u32, 0, 1, 1, 2, 2, 4, 4] { add(mut s, pos, [16], false)? }
+    assert s.admit(1) == 4
+    for i in 0..8 { assert s.admitted(i) == ((i & 1) == 0) }
+    assert s.admit(2) == 2
+    assert !s.admitted(3) && !s.admitted(5) && s.admitted(7)
+    assert s.admit(0) == 5 && !s.admitted(0) && !s.admitted(1)
+    assert s.admit(std.u32.MAX) == 0
+    for i in 0..8 { assert s.admitted(i) }
+    s.clear()
+    assert s.len() == 0 && s.reference_id() == -1
+    let raw = body(0, [16], false)
+    raw[0] = 1
+    assert s.push(seqair.parse_record(raw, 2)?)?
+    assert s.admit(0) == 0 && s.admitted(0)
+}
+
+test "ordering, payload bounds and ignored unclipped unmapped records" {
+    let s = Store.new(5)
+    add(mut s, 8, [16], false)?
+    let raw = body(9, [16], false)
+    let full = try s.push(seqair.parse_record(raw, 1)?)
+    assert full is .Err(Error.TooLarge)
+    raw[4] = 7
+    let order = try s.push(seqair.parse_record(raw, 1)?)
+    assert order is .Err(Error.Order)
+    raw[14] = 4
+    assert !s.push(seqair.parse_record(raw, 1)?)?
+    assert s.payload_bytes() == 5 && s.len() == 1
+}

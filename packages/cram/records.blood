@@ -1,0 +1,188 @@
+namespace cram
+
+// Store per-slice fields in flat buffers until all mate links are known.
+// Delaying BAM packing avoids packing records outside an indexed query.
+// A slice and its decoded data each fit in MAX_DATA. Keep offsets and
+// links at 32 bits to keep the metadata within 64 bytes per record.
+@derive(Copy)
+priv struct Row {
+    priv tid: i32
+    priv pos: i32
+    priv span: u32 = 0
+    priv flags: u16
+    priv mapq: u8 = 0
+    priv missing_quality: bool = false
+    priv mate_tid: i32 = -1
+    priv mate_pos: i32 = -1
+    priv tlen: i32 = 0
+    priv link: u32 = std.u32.MAX
+    priv resolved: bool = false
+    priv explicit: bool = false
+    priv name: u32 = 0
+    priv name_len: u32 = 0
+    priv seq: u32 = 0
+    priv seq_len: u32 = 0
+    priv cigar: u32 = 0
+    priv cigar_len: u32 = 0
+    priv aux_len: u32 = 0
+}
+
+@inline
+priv fn row_end(row: Row) -> i64 { row.pos.to_i64() + row.span.to_i64() }
+
+priv struct Rows {
+    priv entries: Vec<Row>
+    priv data: Vec<u8>
+    priv cigar: Vec<u32>
+    priv current: u64 = 0
+}
+
+priv fn empty_rows() -> Rows { Rows { entries: [], data: [], cigar: [] } }
+
+priv fn reset(mut rows: Rows) {
+    rows.entries.clear()
+    rows.data.clear()
+    rows.cigar.clear()
+    rows.current = 0
+}
+
+priv struct Scratch {
+    priv name: Vec<u8>
+    priv bases: Vec<u8>
+    priv cigar: Vec<u32>
+    priv quality: Vec<u8>
+    priv aux: Vec<u8>
+    priv payload: Vec<u8>
+    priv md: Vec<u8>
+}
+
+priv fn scratch() -> Scratch {
+    Scratch { name: [], bases: [], cigar: [], quality: [], aux: [], payload: [], md: [] }
+}
+
+priv struct Pending {
+    priv row: Row
+    priv flags: i32
+    priv length: u64
+    priv group: i32
+    priv has_md: bool = false
+    priv has_nm: bool = false
+}
+
+priv fn begin_record(m: Map, mut b: Blocks, slice: Slice, mut prev: i64, index: u64, refs: u64, mut x: Scratch)
+    -> Pending fails { Error } {
+    x.name.clear()
+    x.bases.clear()
+    x.cigar.clear()
+    x.quality.clear()
+    x.aux.clear()
+    x.payload.clear()
+    x.md.clear()
+    let flag = value(m, mut b, BF)?
+    let cf = value(m, mut b, CF)?
+    let tid = if slice.tid == -2 { value(m, mut b, RI)? } else { slice.tid }
+    let len = value(m, mut b, RL)?
+    let ap = value(m, mut b, AP)?.to_i64()
+    prev = if m.delta { prev + ap } else { ap }
+    let group = value(m, mut b, RG)?
+    if flag < 0 || flag > 65535 || tid < -1 || (tid >= 0 && tid.to_u64() >= refs) ||
+        len < 0 || prev > 2147483648 || ((flag & 4) == 0 && (prev < 1 || tid < 0)) { fail Error.Invalid }
+    if len.to_u64() > MAX_RECORD { fail Error.Limit }
+    let row = Row { tid, pos: std.num.max(-1, prev - 1).to_i32(), flags: flag.to_u16() }
+    if m.names { array(m, m.series[RN], mut b, mut x.name)? }
+    if (cf & 2) != 0 {
+        let mate_flags = value(m, mut b, MF)?
+        if !m.names { array(m, m.series[RN], mut b, mut x.name)? }
+        row.mate_tid = value(m, mut b, NS)?
+        let mate_pos = value(m, mut b, NP)?
+        if mate_pos < 0 { fail Error.Invalid }
+        row.mate_pos = mate_pos - 1
+        row.tlen = value(m, mut b, TS)?
+        if (mate_flags & 1) != 0 { row.flags |= 33 }
+        if (mate_flags & 2) != 0 { row.flags |= 8 }
+        if (row.flags & 1) == 0 { row.mate_tid = -1 }
+        if row.mate_tid < -1 || (row.mate_tid >= 0 && row.mate_tid.to_u64() >= refs) { fail Error.Invalid }
+    } else {
+        if (cf & 4) != 0 {
+            let distance = value(m, mut b, NF)?
+            if distance < 0 { fail Error.Invalid }
+            let next = index + 1 + distance.to_u64()
+            if next >= slice.count { fail Error.Invalid }
+            row.link = next.to_u32()
+        }
+        if (cf & 16) != 0 { row.explicit = true; row.tlen = value(m, mut b, TS)? }
+    }
+    let line = value(m, mut b, TL)?
+    if line < 0 { fail Error.Invalid }
+    let p = Pending { row, flags: cf, length: len.to_u64(), group }
+    let key = line.to_u64()
+    if key + 1 < m.ends.len() {
+        for i in m.ends[key]..m.ends[key + 1] {
+            let tag = m.tags[i]
+            if tag.index == 0 && m.fields != .All { continue }
+            x.payload.clear()
+            array(m, tag.index, mut b, mut x.payload)?
+            if m.fields != .All { continue }
+            if tag.code >> 8 == 0x4d44 { p.has_md = true }
+            if tag.code >> 8 == 0x4e4d { p.has_nm = true }
+            if tag.code == 0x634643 && x.payload.len() == 1 {
+                p.has_md = p.has_md || (x.payload[0] & 1) != 0
+                p.has_nm = p.has_nm || (x.payload[0] & 2) != 0
+            } else {
+                if x.aux.len() + x.payload.len() + 3 > MAX_RECORD { fail Error.Limit }
+                x.aux.push((tag.code >> 16).to_u8())
+                x.aux.push((tag.code >> 8).to_u8())
+                x.aux.push(tag.code.to_u8())
+                x.aux.push_bytes(x.payload)
+            }
+        }
+    } else if line != 0 || m.ends.len() > 1 { fail Error.Invalid }
+    p
+}
+
+priv fn store(mut rows: Rows, p: Pending, x: Scratch, span: u64, mapq: u8, fields: Fields) fails { Error } {
+    if !spans(fields) && ((fields != .Sequence && p.length != x.quality.len()) || p.length != x.bases.len()) { fail Error.Invalid }
+    let row = p.row
+    let n = if spans(fields) || (p.flags & 8) != 0 { 0u64 } else { p.length }
+    let name_len = if fields == .Spans { 1u64 } else { x.name.len() }
+    let added = name_len + n * 2 + x.aux.len() + x.cigar.len() * 4
+    if added > MAX_RECORD * 4 || added + rows.data.len() + rows.cigar.len() * 4 > MAX_DATA { fail Error.Limit }
+    row.mapq = mapq
+    if span > std.u32.MAX.to_u64() { fail Error.Limit }
+    row.span = std.num.max(span, 1).to_u32()
+    row.name = rows.data.len().to_u32()
+    row.name_len = name_len.to_u32()
+    if fields == .Spans {
+        rows.data.push('*')
+    } else {
+        rows.data.push_bytes(x.name)
+    }
+    row.seq = rows.data.len().to_u32()
+    row.seq_len = n.to_u32()
+    rows.data.push_bytes(x.bases.view_of()[..n])
+    if fields == .Sequence { row.missing_quality = true }
+    else { rows.data.push_bytes(x.quality.view_of()[..n]) }
+    row.cigar = rows.cigar.len().to_u32()
+    row.cigar_len = x.cigar.len().to_u32()
+    rows.cigar.append_copy(x.cigar)
+    row.aux_len = x.aux.len().to_u32()
+    rows.data.push_bytes(x.aux)
+    rows.entries.push(row)
+}
+
+priv fn packed(rows: Rows, index: u64, refs: u64, mut dst: Vec<u8>) -> seqair.Record from { dst } fails { Error } {
+    let r = rows.entries[index]
+    let data = rows.data.view_of()
+    let name = r.name.to_u64()
+    let seq = r.seq.to_u64()
+    let n = r.seq_len.to_u64()
+    let cigar = r.cigar.to_u64()
+    let aux = seq + n + (if r.missing_quality { 0 } else { n })
+    let a = seqair.Alignment {
+        name: data[name..name + r.name_len.to_u64()], tid: r.tid, pos: r.pos, flags: r.flags, mapq: r.mapq,
+        mate_tid: r.mate_tid, mate_pos: r.mate_pos, template_len: r.tlen,
+        sequence: data[seq..seq + n], qualities: data[seq + n..aux],
+        cigar: rows.cigar.view_of()[cigar..cigar + r.cigar_len.to_u64()], aux: data[aux..aux + r.aux_len.to_u64()]
+    }
+    seqair.encode(a, refs, mut dst) catch { _ => fail Error.Invalid }
+}

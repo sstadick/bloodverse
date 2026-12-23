@@ -1,0 +1,47 @@
+namespace seqair
+
+priv fn empty_header() -> Header { Header { text: [], names: [], lengths: [], ids: std.Map.new<str, u32>() } }
+
+priv fn header_line(mut h: Header, line: [u8]) fails { Error } {
+    if line.len() < 3 || line[0] != '@' || bstr.find_byte(line, 0) >= 0 || !bstr.is_utf8(line) { fail Error.Header }
+    if bstr.starts_with_str(line, b"@SQ") {
+        if line.len() < 4 || line[3] != '\t' { fail Error.Header }
+        let name = line[..0]
+        let length: u64 = 0
+        let at: u64 = 4
+        while at < line.len() {
+            let tab = bstr.find_byte(line[at..], '\t')
+            let end = if tab < 0 { line.len() } else { at + tab.to_u64() }
+            let field = line[at..end]
+            at = end + 1
+            if bstr.starts_with_str(field, b"SN:") {
+                if name.len() > 0 || field.len() == 3 { fail Error.Header }
+                name = field[3..]
+            } else if bstr.starts_with_str(field, b"LN:") {
+                if length != 0 { fail Error.Header }
+                length = bstr.parse_u64(field[3..]) catch { _ => fail Error.Header }
+                if length < 1 || length > 2147483647 { fail Error.Header }
+            }
+        }
+        if name.len() == 0 || length == 0 || h.reference_id(name) is .Some(_) || h.len() >= 2147483647 {
+            fail Error.Header
+        }
+        let id = h.len().to_u32()
+        let text = std.text.from_utf8_slice(name) catch { _ => fail Error.Header }
+        let _ = h.ids.put(text.clone(), id)
+        h.names.push(move text)
+        h.lengths.push(length.to_u32())
+    }
+    if line.len() + h.text.len() >= 2147483647 { fail Error.Header }
+    h.text.push_bytes(line)
+    h.text.push('\n')
+}
+
+/// Read SAM header lines, normalize CRLF and build a reference dictionary
+/// in @SQ order. An empty header is valid for unplaced records.
+pub fn parse_header(text: [u8]) -> Header fails { Error } {
+    let h = empty_header()
+    let lines = bstr.lines(text)
+    while lines.next() is .Some(line) { header_line(mut h, line)? }
+    h
+}

@@ -1,0 +1,90 @@
+namespace pileup
+
+priv fn contribute(mut row: Summary, e: Entry, failed: bool, quality: u8) {
+    if failed { row.failed += 1; return }
+    if e.op == .Deletion { row.deletions += 1; return }
+    if e.op == .RefSkip { row.skips += 1; return }
+    let i: u64 = if e.quality < quality { 4 } else {
+        match e.base { 'A' => 0, 'C' => 1, 'G' => 2, 'T' => 3, _ => 4 }
+    }
+    row.bases[i] += 1
+    if e.indel > 0 { row.insertions += 1 }
+}
+
+priv fn compare_rows(store: Store, begin: u32, end: u32, got: [Summary], positions: [u32], quality: u8) {
+    let count: u64 = 0
+    let scratch = Scratch.new()
+    store.columns(begin, end, mut scratch) { pos, entries =>
+        let row = Summary { bases: [0; 5], insertions: 0, deletions: 0, skips: 0, failed: 0 }
+        for e in entries { contribute(mut row, e, (store.read(e.read.to_u64()).flags & 16) != 0, quality) }
+        assert count < got.len() && pos == positions[count]
+        let other = got[count]
+        for i in 0..5 { assert row.bases[i] == other.bases[i] }
+        assert row.deletions == other.deletions && row.skips == other.skips
+        assert row.failed == other.failed && row.insertions == other.insertions
+        assert other.depth() + other.skips.to_u64() + other.failed.to_u64() == entries.len()
+        count += 1
+    }
+    assert count == got.len()
+}
+
+test "streaming summaries equal columns across active pages, skips and admission limits" {
+    let store = Store.new(1000000)
+    let got: Vec<Summary> = []
+    let at: Vec<u32> = []
+    for limit in [0u32, 1, 4, 1500] {
+        let c = Counter.new(limit, 1000000)
+        for begin in [0u32, 151, 2047, 35000] {
+            let end: u32 = 35000
+            let quality: u8 = if begin == 151 || begin == 2047 { 0 } else { 2 }
+            got.clear()
+            at.clear()
+            store.clear()
+            c.reset(begin, end)
+            let rng = std.rand.seeded(42)
+            let pos: u32 = 0
+            for i in 0..450 {
+                if i % 5 == 0 { pos += rng.below(800).to_u32() }
+                let raw = match i % 6 {
+                    0 => body(pos, [32, 65539, 80], true)
+                    1 => body(pos, [16, 147458, 96], true)
+                    2 => body(pos, [20, 32, 22, 17, 22, 17, 23, 34, 19, 24, 21], true)
+                    3 => body(pos, [102400], false)
+                    4 => body(pos, [113], true)
+                    _ => body(pos, [112], true)
+                }
+                if i % 7 == 0 { raw[14] = 16 }
+                let rec = seqair.parse_record(raw, 1)?
+                if rec.end > begin && pos < end { assert store.push(rec)? }
+                let _ = c.push(rec, (rec.flags & 16) == 0, quality, { p, r => at.push(p); got.push(r) })?
+            }
+            c.finish() { p, r => at.push(p); got.push(r) }
+            let _ = store.admit(limit)
+            compare_rows(store, begin, end, got, at, quality)
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn replay(mut c: Counter, a: seqair.Record, b: seqair.Record) fails { Error } {
+    c.reset(0, 10000)
+    let n: u64 = 0
+    assert c.push(a, true, 0, { _, r => n += r.depth() })?
+    assert c.push(b, true, 0, { _, r => n += r.depth() })?
+    c.finish() { _, r => n += r.depth() }
+    assert n == 14
+}
+
+test "streaming calls reuse storage and can restart after a callback failure" {
+    let c = Counter.new(1, 38)
+    let first = body(25, [112], true)
+    let second = body(8200, [112], true)
+    let a = seqair.parse_record(first, 1)?
+    let b = seqair.parse_record(second, 1)?
+    c.reset(0, 10000)
+    assert c.push(a, true, 0, { _, _ => assert false })?
+    let failed = try c.push(b, true, 0, { _, _ => fail Error.Order })
+    assert failed is .Err(Error.Order)
+    replay(mut c, a, b)?
+    replay(mut c, a, b)?
+}

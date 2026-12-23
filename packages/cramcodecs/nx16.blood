@@ -1,0 +1,189 @@
+namespace cramcodecs
+
+// Ascending, run-encoded alphabet. Keeping only active symbols also
+// bounds the loops for the sparse, order-one frequency matrix.
+priv fn alphabet(mut s: Stream, mut symbols: [u8]) -> u64 fails { Error } {
+    let start = byte(mut s)?.to_u64()
+    let count: u64 = 1
+    let used: u64 = 0
+    while count > 0 {
+        for i in start..start + count {
+            symbols[used] = i.to_u8()
+            used += 1
+        }
+        let (next, number) = following(mut s, start + count - 1)?
+        start = next
+        count = number
+    }
+    used
+}
+
+priv fn order0(mut s: Stream, mut t: Table, lanes: u64, mut dst: [u8]) fails { Error } {
+    let symbols: [u8; 256] = [0; 256]
+    let n = alphabet(mut s, mut symbols)?
+    let f: [u32; 256] = [0; 256]
+    for i in 0..n { f[symbols[i].to_u64()] = uint7(mut s)?.to_u32() }
+    prepare(mut t, 12, false)?
+    fill_row(mut t, 0, f, true)?
+    states(mut s, t, lanes, false, true, mut dst)?
+}
+
+priv fn matrix(mut s: Stream, mut t: Table, bits: u64) fails { Error } {
+    let symbols: [u8; 256] = [0; 256]
+    let n = alphabet(mut s, mut symbols)?
+    prepare(mut t, bits, true)?
+    for i in 0..n {
+        let freq: [u32; 256] = [0; 256]
+        let j: u64 = 0
+        while j < n {
+            let f = uint7(mut s)?
+            if f == 0 {
+                j += byte(mut s)?.to_u64()
+                if j >= n { fail Error.Invalid }
+            } else { freq[symbols[j].to_u64()] = f.to_u32() }
+            j += 1
+        }
+        fill_row(mut t, symbols[i].to_u64(), freq, true)?
+    }
+}
+
+priv fn order1(mut s: Stream, mut d: Decoder, lanes: u64, mut dst: [u8]) fails { Error } {
+    let header = byte(mut s)?
+    let bits = (header >> 4).to_u64()
+    if (header & 1) == 0 { matrix(mut s, mut d.table, bits)? } else {
+        let n = uint7(mut s)?
+        if n > d.limit || n > 1048576 { fail Error.Limit }
+        let bytes = uint7(mut s)?
+        let start = take(mut s, bytes)?
+        let compressed = Stream { data: s.data[start..start + bytes] }
+        d.matrix.resize_u8(n, 0)
+        let buf = d.matrix.slice_mut(0, n)
+        order0(mut compressed, mut d.table, 4, mut buf)?
+        let packed = Stream { data: d.matrix }
+        matrix(mut packed, mut d.table, bits)?
+    }
+    states(mut s, d.table, lanes, true, true, mut dst)?
+}
+
+priv fn unpack(src: [u8], map: [u8], mut dst: [u8]) fails { Error } {
+    if map.len() == 0 || map.len() > 16 { fail Error.Invalid }
+    if map.len() == 1 { std.slice.fill(mut dst, map[0]); return }
+    let bits = if map.len() == 2 { 1u8 } else if map.len() <= 4 { 2u8 } else { 4u8 }
+    let width = 8 / bits.to_u64()
+    if src.len() < (dst.len() + width - 1) / width { fail Error.Truncated }
+    let mask = (1u8 << bits) - 1
+    let at: u64 = 0
+    for i in 0..(dst.len() + width - 1) / width {
+        let b = src[i]
+        for j in 0..std.num.min(width, dst.len() - at) {
+            let idx = (b & mask).to_u64()
+            if idx >= map.len() { fail Error.Invalid }
+            dst[at] = map[idx]
+            at += 1
+            b >>= bits
+        }
+    }
+}
+
+priv fn expand_runs(src: [u8], metadata: [u8], mut dst: [u8]) fails { Error } {
+    let s = Stream { data: metadata }
+    let count = byte(mut s)?.to_u64()
+    if count == 0 { count = 256 }
+    let active: [bool; 256] = [false; 256]
+    for i in 0..count { active[byte(mut s)?.to_u64()] = true }
+    let at: u64 = 0
+    for b in src {
+        if at >= dst.len() { fail Error.Invalid }
+        dst[at] = b
+        at += 1
+        if active[b.to_u64()] {
+            let repeat = uint7(mut s)?
+            if repeat > dst.len() - at { fail Error.Invalid }
+            for i in 0..repeat { dst[at + i] = b }
+            at += repeat
+        }
+    }
+    if at != dst.len() { fail Error.Truncated }
+}
+
+priv fn body_data(mut d: Decoder, mut s: Stream, flags: u8, lanes: u64, mut dst: [u8], arithmetic: bool) needs { External } fails { Error } {
+    if (flags & 32) != 0 {
+        let start = take(mut s, dst.len())?
+        let _ = std.slice.copy_bytes(mut dst, s.data[start..start + dst.len()])
+    } else if arithmetic { arith(mut d, mut s, flags, mut dst)? }
+    else if (flags & 1) == 0 { order0(mut s, mut d.table, lanes, mut dst)? }
+    else { order1(mut s, mut d, lanes, mut dst)? }
+}
+
+priv fn leaf(mut d: Decoder, mut s: Stream, flags: u8, mut dst: [u8], arithmetic: bool) needs { External } fails { Error } {
+    let lanes = if (flags & 4) != 0 { 32u64 } else { 4u64 }
+    let size = dst.len()
+    let map_at: u64 = 0
+    let n: u64 = 0
+    if (flags & 128) != 0 {
+        n = byte(mut s)?.to_u64()
+        if n == 0 || n > 16 { fail Error.Invalid }
+        map_at = take(mut s, n)?
+        size = uint7(mut s)?
+        if size > d.limit { fail Error.Limit }
+    }
+    let expanded = size
+    let runs = !arithmetic && (flags & 64) != 0
+    if runs {
+        let header = uint7(mut s)?
+        let length = header >> 1
+        size = uint7(mut s)?
+        if length > d.limit || size > d.limit { fail Error.Limit }
+        d.metadata.clear()
+        if (header & 1) != 0 {
+            let begin = take(mut s, length)?
+            d.metadata.push_bytes(s.data[begin..begin + length])
+        } else {
+            let compressed = uint7(mut s)?
+            let begin = take(mut s, compressed)?
+            let meta = Stream { data: s.data[begin..begin + compressed] }
+            d.metadata.resize_u8(length, 0)
+            let buf = d.metadata.slice_mut(0, length)
+            order0(mut meta, mut d.table, lanes, mut buf)?
+        }
+    }
+    if !runs && n == 0 {
+        body_data(mut d, mut s, flags, lanes, mut dst, arithmetic)?
+        return
+    }
+    let body = std.mem.replace(mut d.body, [])
+    body.resize_u8(size, 0)
+    let buf = body.slice_mut(0, size)
+    body_data(mut d, mut s, flags, lanes, mut buf, arithmetic)?
+    if runs {
+        if n == 0 { expand_runs(body, d.metadata, mut dst)? }
+        else {
+            d.expanded.resize_u8(expanded, 0)
+            let temp = d.expanded.slice_mut(0, expanded)
+            expand_runs(body, d.metadata, mut temp)?
+            unpack(d.expanded, s.data[map_at..map_at + n], mut dst)?
+        }
+    } else { unpack(body, s.data[map_at..map_at + n], mut dst)? }
+    d.body = move body
+}
+
+priv fn block(mut d: Decoder, data: [u8], mut dst: [u8], depth: u64, arithmetic: bool) needs { External } fails { Error } {
+    let s = Stream { data }
+    let flags = byte(mut s)?
+    if ((flags & 16) == 0 || (arithmetic && (flags & 8) != 0)) && uint7(mut s)? != dst.len() { fail Error.Invalid }
+    if (flags & 8) == 0 { leaf(mut d, mut s, flags, mut dst, arithmetic)?; return }
+    if depth >= 4 { fail Error.Limit }
+    let n = byte(mut s)?.to_u64()
+    if n == 0 { fail Error.Invalid }
+    let sizes: [u64; 256] = [0; 256]
+    for i in 0..n { sizes[i] = uint7(mut s)? }
+    let part: Vec<u8> = []
+    for i in 0..n {
+        let start = take(mut s, sizes[i])?
+        let len = dst.len() / n + (if i < dst.len() % n { 1 } else { 0 })
+        part.resize_u8(len, 0)
+        let buf = part.slice_mut(0, len)
+        block(mut d, data[start..start + sizes[i]], mut buf, depth + 1, arithmetic)?
+        for j in 0..len { dst[i + j * n] = part[j] }
+    }
+}

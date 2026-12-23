@@ -1,0 +1,39 @@
+namespace io
+
+/// A thread-safe cache of reusable byte buffers. The bound limits idle
+/// buffers. It does not limit outstanding loans. A producer never waits
+/// for another task to return a buffer.
+pub struct BufferPool {
+    priv size: u64
+    priv available: std.sync.Channel<std.bytes.Bytes>
+}
+
+/// Reserve space for up to retained idle buffers, each with capacity
+/// size. Allocate their contents on demand. Requires retained > 0.
+pub fn BufferPool.new(size: u64, retained: u64) -> BufferPool {
+    assert retained > 0
+    BufferPool { size, available: std.sync.Channel.new<std.bytes.Bytes>(retained) }
+}
+
+/// Take an empty buffer, allocating one when the cache is empty.
+pub fn BufferPool.take(pool: BufferPool) -> std.bytes.Bytes {
+    match move pool.available.try_recv() {
+        .Ok(buffer) => move buffer
+        .Err(_) => std.bytes.Bytes.with_capacity(pool.size)
+    }
+}
+
+/// Return a buffer after its last use. Drop buffers with a different
+/// capacity and any that do not fit in the cache. Clearing the length
+/// does not overwrite the underlying bytes.
+pub fn BufferPool.recycle(pool: BufferPool, move buffer: std.bytes.Bytes) {
+    if buffer.cap() != pool.size { return }
+    buffer.clear()
+    let _ = pool.available.try_send(move buffer)
+}
+
+/// Drop all cached buffers. Buffers taken earlier remain valid.
+pub fn BufferPool.release(move pool: BufferPool) {
+    let BufferPool { size: _, available } = move pool
+    available.release()
+}

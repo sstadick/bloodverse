@@ -1,0 +1,79 @@
+namespace bstr
+
+priv fn invalid_offset(field: [u8]) -> u64 {
+    let _ = parse_u64(field) catch {
+        std.Malformed { at } => return at
+        std.Overflow { .. } => return std.u64.MAX
+    }
+    assert false
+    0
+}
+
+test "checked decimal numbers" {
+    assert parse_u64("00000000000000000000000000000001")? == 1
+    assert parse_u64("+0")? == 0
+    assert parse_u64("+1234567")? == 1234567
+    assert parse_u64("00000001")? == 1
+    assert parse_u64("99999999")? == 99999999
+    assert parse_u64("12345678")? == 12345678
+    assert invalid_offset("012+4567") == 3
+    assert parse_u64("18446744073709551615")? == std.u64.MAX
+    assert invalid_offset("18446744073709551616") == std.u64.MAX
+    assert invalid_offset("00018446744073709551616") == std.u64.MAX
+    assert invalid_offset("+00018446744073709551615 ") == 24
+    assert invalid_offset("-1") == 0
+    assert invalid_offset("") == 0
+    assert invalid_offset("+") == 1
+    assert invalid_offset("1x") == 1
+    assert invalid_offset(b"12\x00") == 2
+}
+
+test "all byte values in every decimal lane and random u64 values" {
+    for n in 1..=24 {
+        let field = repeatn("0", n)
+        for i in 0..n {
+            for b in 0..256 {
+                if (b >= 48 && b <= 57) || (i == 0 && b == 43) { continue }
+                field.set(i, b.to_u8())
+                assert invalid_offset(field) == i
+            }
+            field.set(i, '0')
+        }
+    }
+    let random = std.rand.seeded(1424)
+    let spelling = std.bytes.Bytes.new()
+    for i in 0..4096 {
+        let x = random.below(std.u64.MAX)
+        spelling.clear()
+        if i % 2 == 0 { spelling.push_byte('+') }
+        if i % 3 == 0 { spelling.push_str("00000") }
+        spelling.push_u64(x)
+        assert parse_u64(spelling)? == x
+    }
+}
+
+priv fn check_decimal_write(mut spelling: std.bytes.Bytes, n: u64) fails { std.Malformed, std.Overflow } {
+    let before = spelling.len()
+    push_u64(mut spelling, n)
+    let field = spelling.view_range(before, spelling.len())
+    assert equal(field, "$n")
+    assert parse_u64(field)? == n
+}
+
+test "decimal writes append exactly the digits at every width" {
+    let output = std.bytes.Bytes.with_capacity(5)
+    output.push_str("key=")
+    let rng = std.rand.seeded(31415)
+    let power: u64 = 1
+    for i in 0..20 {
+        check_decimal_write(mut output, power - 1)?
+        check_decimal_write(mut output, power)?
+        check_decimal_write(mut output, power + 1)?
+        for j in 0..256 { check_decimal_write(mut output, rng.below(power))? }
+        if i < 19 { power *= 10 }
+    }
+    check_decimal_write(mut output, std.u64.MAX)?
+    assert equal(output.view_range(0, 4), "key=")
+    output.clear()
+    for i in 0..10000 { check_decimal_write(mut output, i)? }
+}

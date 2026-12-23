@@ -1,0 +1,25 @@
+namespace io
+
+test "tiny refills, line and byte reads, and a bare CR at EOF" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("records")?
+        let data: Vec<u8> = b"ab\r\n\nc\x00\xff\x01xz\r"
+        std.sys.Fs.write(path, data)?
+        for cap in 1..16 {
+            let fd = std.sys.Fs.open(path, .Read)?
+            let r = Reader.from_file(move fd, cap)
+            defer r.close_quiet()
+            if r.read_line()? is .Some(a) { assert bstr.equal(a, "ab") } else { assert false }
+            if r.read_line()? is .Some(a) { assert a.len() == 0 } else { assert false }
+            let out = std.bytes.Bytes.new()
+            assert r.read_bytes(mut out, 0)? == 0
+            assert r.read_bytes(mut out, 4)? == 4
+            assert bstr.equal(out, b"c\x00\xff\x01")
+            if r.read_line()? is .Some(a) { assert bstr.equal(a, "xz\r") } else { assert false }
+            assert r.read_line()?.is_none()
+            assert r.read_bytes(mut out, 1)? == 0
+        }
+    }
+}

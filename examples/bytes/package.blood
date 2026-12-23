@@ -1,0 +1,5 @@
+Package {
+    name: "bytes_example"
+    entry: "bytes_example.main"
+    deps: [Dep { name: "bstr", source: .Path { path: "../../packages/bstr" } }]
+}

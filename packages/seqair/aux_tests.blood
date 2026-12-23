@@ -1,0 +1,32 @@
+namespace seqair
+
+test "auxiliary cursor borrows values and keeps distinct widths and array counts" {
+    let raw = sample()
+    raw.push_bytes(b"RNZx\x00Z0c\xffXBBs\x02\x00\x00\x00\xff\xff\x02\x00?gC\x01")
+    let r = parse_record(raw, 1)?
+    let fields = r.aux_fields()
+    if fields.next() is .Some(a) {
+        assert a.valid_name() && bstr.equal(a.name, b"RN") && a.kind == 'Z' && bstr.equal(a.data, b"x\x00")
+    } else { assert false }
+    if fields.next() is .Some(b) {
+        assert b.valid_name() && b.kind == 'c' && b.data[0] == 255
+    } else { assert false }
+    if fields.next() is .Some(c) {
+        assert c.valid_name() && c.kind == 'B' && c.data.len() == 9 && c.data[0] == 's'
+        assert std.bytes.load_i16_le(c.data, 5) == -1 && std.bytes.load_i16_le(c.data, 7) == 2
+    } else { assert false }
+    if fields.next() is .Some(d) { assert !d.valid_name() } else { assert false }
+    assert fields.next() is .None && fields.next() is .None
+}
+
+test "auxiliary cursor skips exactly the expanded CG tag" {
+    let bytes = long_record()
+    bytes.push_bytes(b"CGZkeep\x00")
+    let r = parse_record(bytes, 1)?
+    assert r.cigar_len == 65536
+    let fields = r.aux_fields()
+    if fields.next() is .Some(f) {
+        assert bstr.equal(f.name, b"CG") && f.kind == 'Z' && bstr.equal(f.data, b"keep\x00")
+    } else { assert false }
+    assert fields.next() is .None
+}

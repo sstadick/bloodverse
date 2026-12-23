@@ -1,0 +1,23 @@
+namespace lines_example
+
+// Read borrowed lines and emit only records containing the exact bytes ERROR.
+priv fn filter(mut r: io.Reader, mut w: io.Writer)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let error = bstr.finder("ERROR")
+    while r.read_line()? is .Some(line) {
+        if error.find(line) >= 0 { w.write_line(line)? }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let r = io.Reader.stdin()
+        defer r.close_quiet()
+        let w = io.Writer.stdout()
+        try { filter(mut r, mut w)? } catch {
+            std.sys.IoError { .. } => { w.abort(); return 1 }
+        }
+        w.close() ?? return 1
+        0
+    }
+}

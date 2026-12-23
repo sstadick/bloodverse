@@ -1,0 +1,154 @@
+namespace alignments
+
+/// A shared, read-only index. Each worker owns its own Records and Cursor.
+pub enum Index { Bam(seqair.Index), Cram(cram.Index) }
+
+/// A single BAM or CRAM handle, with records borrowing its storage.
+/// Exactly one slot is populated. Linear vectors allow a mutable borrow
+/// of the active handle without moving it out and back on every record.
+pub linear struct Records {
+    priv bam: Vec<seqair.Records>
+    priv cram: Vec<cram.Records>
+}
+
+/// Per-reader reusable query state.
+pub struct Cursor {
+    priv bam: seqair.Cursor
+    priv cram: cram.Cursor
+}
+
+/// Start with an empty query.
+pub fn Cursor.new() -> Cursor {
+    Cursor { bam: seqair.Cursor.new(), cram: cram.Cursor.new() }
+}
+
+priv fn from_bam(move r: seqair.Records) -> Records {
+    let slot = Vec.new_linear<seqair.Records>()
+    slot.push_linear(move r)
+    Records { bam: slot, cram: Vec.new_linear<cram.Records>() }
+}
+
+priv fn from_cram(move r: cram.Records) -> Records {
+    let slot = Vec.new_linear<cram.Records>()
+    slot.push_linear(move r)
+    Records { bam: Vec.new_linear<seqair.Records>(), cram: slot }
+}
+
+/// Identify CRAM from the magic bytes, treating other input as BGZF BAM.
+/// The optional indexed FASTA path applies only to CRAM.
+pub fn Records.open(path: str, reference: str = "", fields: cram.Fields = .All) -> (seqair.Header, Records)
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error } {
+    let input = io.Reader.open(path)?
+    Records.new(move input, path, reference, fields)?
+}
+
+/// Consume an existing stream, retaining any buffered input. The file name
+/// supplies the prefix for CRAM files with lossy names.
+pub fn Records.new(move input: io.Reader, path: str, reference: str = "", fields: cram.Fields = .All) -> (seqair.Header, Records)
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error } {
+    let magic = input.peek(4) catch { e => { input.close_quiet(); fail e } }
+    if bstr.equal(magic, b"CRAM") {
+        let (h, r) = cram.Reader.new(move input, path, reference, fields)?.into_parts()
+        return (h, from_cram(move r))
+    }
+    let (h, r) = seqair.Reader.new(bgzf.Reader.new(move input))?.into_parts()
+    (h, from_bam(move r))
+}
+
+/// Close the underlying stream and any reference handle.
+pub fn Records.close_quiet(move r: Records) needs { std.sys.Fs } {
+    let Records { bam, cram } = move r
+    for item in move bam { item.close_quiet() }
+    for item in move cram { item.close_quiet() }
+}
+
+/// True for CRAM and false for BAM.
+pub fn Records.is_cram(r: Records) -> bool { !r.cram.is_empty_linear() }
+
+/// Locate the adjacent BAI, CSI or CRAI for the open alignment.
+pub fn Records.index_path(r: Records, path: str) -> str needs { std.sys.Fs }
+    fails { std.sys.IoError, seqair.Error, cram.Error } {
+    if r.is_cram() { return cram.Index.path_for(path)? }
+    seqair.Index.path_for(path)?
+}
+
+/// Read a sidecar. Supply the header returned by open and the index file path.
+pub fn Records.read_index(r: Records, h: seqair.Header, path: str) -> Index
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error } {
+    if r.is_cram() { return .Cram(cram.Index.open(path)?) }
+    let idx = seqair.Index.open(path)?
+    if idx.len() != h.len() { fail seqair.Error.Index }
+    .Bam(idx)
+}
+
+/// Whether this reference has any candidate ranges in the index.
+pub fn Index.has_bins(index: Index, tid: u64) -> bool {
+    match index {
+        .Bam(idx) => idx.has_bins(tid)
+        .Cram(idx) => idx.has_bins(tid)
+    }
+}
+
+/// Scheduling hint. A false result rules out all records. The caller
+/// supplies a valid header interval. Use fetch for full validation.
+pub fn Index.may_overlap(index: Index, tid: u32, begin: u32, end: u32) -> bool {
+    match index {
+        .Bam(idx) => idx.may_overlap(tid, begin, end)
+        .Cram(idx) => idx.may_overlap(tid, begin, end)
+    }
+}
+
+/// Open an additional worker handle for the same file, header and index.
+pub fn Index.reopen(index: Index, path: str, h: seqair.Header, reference: str = "", fields: cram.Fields = .All) -> Records
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, cram.Error } {
+    match index {
+        .Bam(_) => from_bam(seqair.Records.reopen(path, h)?)
+        .Cram(_) => {
+            let (_, r) = cram.Reader.open(path, reference, fields)?.into_parts()
+            from_cram(move r)
+        }
+    }
+}
+
+/// Borrow the next sequential record, or None at EOF.
+pub fn Records.next(mut r: Records, h: seqair.Header) -> Option<seqair.Record> from { r }
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error } {
+    if r.is_cram() { return r.cram[0].next(h)? }
+    r.bam[0].next()?
+}
+
+/// Start a zero-based half-open query on a sorted file. A new fetch
+/// replaces any unfinished query using this cursor.
+pub fn Records.fetch(r: Records, h: seqair.Header, index: Index, mut cur: Cursor, tid: u32, begin: u32, end: u32)
+    fails { seqair.Error, cram.Error } {
+    if tid.to_u64() >= h.len() || begin > end || end > h.length(tid.to_u64()) { fail seqair.Error.InvalidRegion }
+    match index {
+        .Bam(idx) => {
+            if r.is_cram() { fail seqair.Error.Index }
+            r.bam[0].fetch(idx, mut cur.bam, tid, begin, end)?
+        }
+        .Cram(idx) => {
+            if !r.is_cram() { fail cram.Error.Index }
+            cur.cram.fetch(h, idx, tid, begin, end)?
+        }
+    }
+}
+
+/// Borrow the next overlapping record. Finish with each record before
+/// advancing. Do not mix sequential and indexed reads on the same handle.
+pub fn Records.next_in(mut r: Records, h: seqair.Header, mut cur: Cursor) -> Option<seqair.Record> from { r }
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error } {
+    if r.is_cram() { return r.cram[0].next_in(h, mut cur.cram)? }
+    r.bam[0].next_in(mut cur.bam)?
+}
+
+/// Visit the remaining hits in file order without retaining records.
+pub fn Records.visit_in(mut r: Records, h: seqair.Header, mut cur: Cursor, visit: |seqair.Record| -> () fails E)
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External }
+    fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error, E } {
+    if r.is_cram() {
+        while r.cram[0].next_in(h, mut cur.cram)? is .Some(record) { visit(record)? }
+        return
+    }
+    r.bam[0].visit_in(mut cur.bam, visit)?
+}

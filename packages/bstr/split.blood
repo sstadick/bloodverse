@@ -1,0 +1,151 @@
+namespace bstr
+
+/// Non-overlapping matches, yielding absolute byte offsets in search order.
+pub struct Matches {
+    priv data: [u8]
+    priv pattern: Finder
+    priv at: u64
+    priv reverse: bool
+    priv done: bool
+    priv delimiters: Delimiters = Delimiters {}
+}
+
+/// Find from the left. Empty patterns visit every byte boundary.
+@inline
+pub fn find_iter(s: [u8], needle: [u8]) -> Matches from { s, needle } {
+    Matches { data: s, pattern: prepare(needle, s.len()), at: 0, reverse: false, done: false }
+}
+
+/// Find from the right. For overlapping matches this can choose different offsets.
+@inline
+pub fn rfind_iter(s: [u8], needle: [u8]) -> Matches from { s, needle } {
+    Matches { data: s, pattern: prepare(needle, s.len()), at: s.len(), reverse: true, done: false }
+}
+
+// Probe nearby candidates directly in the cursor. This avoids setting up
+// a full long-distance search for every occurrence on dense input.
+@inline(always)
+@overflow(wrap)
+priv fn nearby(f: Finder, s: [u8], reverse: bool) -> i64 {
+    let p = f.needle
+    let m = p.len()
+    if s.len() < m { return -1 }
+    if m > 32 {
+        let at = if reverse { s.len() - m } else { 0 }
+        if s[at] == p[0] && equal(s[at..at + m], p) { return at.to_i64() }
+    } else if m >= 2 && s.len() - m >= 31 {
+        let n = s.len() - m + 1
+        let k: u64 = 0
+        while k < 128 && n - k >= 32 {
+            let at = if reverse { n - 32 - k } else { k }
+            let x = std.simd.u8x32.load(s, at + f.a) == p[f.a]
+            let y = std.simd.u8x32.load(s, at + f.b) == p[f.b]
+            let bits = (x & y).bitmask()
+            if bits != 0 {
+                let bit = if reverse { 31 - bits.leading_zeros() } else { bits.trailing_zeros() }
+                let pos = at + bit.to_u64()
+                if m == 2 || std.bytes.eq(s[pos..pos + m], p) { return pos.to_i64() }
+                break
+            }
+            k += 32
+        }
+    }
+    if reverse { FinderReverse { search: f }.rfind(s) } else { f.find(s) }
+}
+
+/// Advance to the next match, returning its byte offset.
+@inline(always)
+pub fn Matches.next(mut it: Matches) -> Option<u64> {
+    if it.done { return .None }
+    let m = it.pattern.needle.len()
+    if m == 0 {
+        let at = it.at
+        if it.reverse {
+            if at == 0 { it.done = true } else { it.at -= 1 }
+        } else {
+            if at == it.data.len() { it.done = true } else { it.at += 1 }
+        }
+        return .Some(at)
+    }
+    if m == 1 && !it.reverse {
+        let at = next_delimiter(mut it.delimiters, it.data, it.at, it.pattern.needle[0])
+        if at == it.data.len() { it.done = true; return .None }
+        it.at = at + 1
+        return .Some(at)
+    }
+    if it.reverse {
+        let i = nearby(it.pattern, it.data[..it.at], true)
+        if i >= 0 {
+            it.at = i.to_u64()
+            return .Some(it.at)
+        }
+    } else {
+        let i = nearby(it.pattern, it.data[it.at..], false)
+        if i >= 0 {
+            let pos = it.at + i.to_u64()
+            it.at = pos + m
+            return .Some(pos)
+        }
+    }
+    it.done = true
+    .None
+}
+
+/// Borrowed pieces separated by non-overlapping matches, including empty pieces.
+pub struct Split {
+    priv matches: Matches
+    priv boundary: u64
+    priv remaining: u64
+}
+
+/// Split from the left, preserving empty fields before and after separators.
+pub fn split_str(s: [u8], sep: [u8]) -> Split from { s, sep } { splitn_str(s, sep, std.u64.MAX) }
+
+/// Split from the right, yielding rightmost pieces first.
+pub fn rsplit_str(s: [u8], sep: [u8]) -> Split from { s, sep } { rsplitn_str(s, sep, std.u64.MAX) }
+
+/// Yield at most n pieces from the left. The last holds the unsplit remainder.
+pub fn splitn_str(s: [u8], sep: [u8], n: u64) -> Split from { s, sep } {
+    Split { matches: find_iter(s, sep), boundary: 0, remaining: n }
+}
+
+/// Yield at most n pieces from the right. Zero yields no pieces.
+pub fn rsplitn_str(s: [u8], sep: [u8], n: u64) -> Split from { s, sep } {
+    Split { matches: rfind_iter(s, sep), boundary: s.len(), remaining: n }
+}
+
+/// Borrow one piece. An empty slice and an exhausted cursor are distinct.
+@inline(always)
+pub fn Split.next(mut it: Split) -> Option<[u8]> {
+    if it.remaining == 0 { return .None }
+    it.remaining -= 1
+    let edge = it.boundary
+    let reverse = it.matches.reverse
+    if it.remaining > 0 {
+        if it.matches.next() is .Some(at) {
+            let after = at + it.matches.pattern.needle.len()
+            if reverse {
+                it.boundary = at
+                return .Some(it.matches.data[after..edge])
+            }
+            it.boundary = after
+            return .Some(it.matches.data[edge..at])
+        }
+    }
+    it.remaining = 0
+    if reverse { .Some(it.matches.data[..edge]) } else { .Some(it.matches.data[edge..]) }
+}
+
+/// Borrow the portions before and after the first separator. None on a miss.
+pub fn split_once_str(s: [u8], sep: [u8]) -> Option<([u8], [u8])> from { s } {
+    let at = find(s, sep)
+    if at < 0 { return .None }
+    .Some((s[..at.to_u64()], s[at.to_u64() + sep.len()..]))
+}
+
+/// Borrow the portions before and after the last separator, in original order.
+pub fn rsplit_once_str(s: [u8], sep: [u8]) -> Option<([u8], [u8])> from { s } {
+    let at = rfind(s, sep)
+    if at < 0 { return .None }
+    .Some((s[..at.to_u64()], s[at.to_u64() + sep.len()..]))
+}

@@ -1,0 +1,9 @@
+Package {
+    name: "admission_bench"
+    entry: "admission_bench.main"
+    caps: [.Fs, .Stdio, .Scheduler]
+    deps: [
+        Dep { name: "pileup", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "seqair", caps: [.Fs, .Stdio, .Scheduler] }
+    ]
+}

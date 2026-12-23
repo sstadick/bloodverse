@@ -1,0 +1,243 @@
+namespace cramcodecs
+
+// Tok3 keeps separate cursors even for stream descriptors sharing payloads.
+// A generated stream starts with a token type and then repeats MATCH.
+@derive(Copy)
+priv struct Descriptor {
+    priv start: u64 = 0
+    priv length: u64 = 0
+    priv at: u64 = 0
+    priv generated: i32 = -1
+}
+
+@derive(Copy)
+priv struct Token {
+    priv value: u32 = 0
+    priv begin: u32 = 0
+    priv len: u32 = 0
+    priv kind: u8 = 0
+}
+
+@derive(Copy)
+priv struct Name {
+    priv begin: u32 = 0
+    priv len: u32 = 0
+    priv first: u32 = 0
+    priv count: u32 = 0
+}
+
+priv struct Tokens {
+    priv streams: Vec<Descriptor>
+    priv data: Vec<u8>
+    priv names: Vec<Name>
+    priv tokens: Vec<Token>
+}
+
+priv fn empty_tokens() -> Tokens { Tokens { streams: [], data: [], names: [], tokens: [] } }
+
+@inline(always)
+priv fn next_code(mut t: Tokens, index: u64) -> u8 fails { Error } {
+    if index >= t.streams.len() { fail Error.Invalid }
+    let s = t.streams[index]
+    if s.at >= s.length { fail Error.Truncated }
+    t.streams[index].at += 1
+    if s.generated >= 0 { return if s.at == 0 { s.generated.to_u8() } else { 10 } }
+    t.data[s.start + s.at]
+}
+
+priv fn next_number(mut t: Tokens, index: u64) -> u32 fails { Error } {
+    if index >= t.streams.len() { fail Error.Invalid }
+    let s = t.streams[index]
+    if s.length - s.at < 4 { fail Error.Truncated }
+    if s.generated < 0 {
+        t.streams[index].at += 4
+        return std.bytes.load_u32_le(t.data.view_of(), s.start + s.at)
+    }
+    let value: u32 = 0
+    for i in 0..4 { value |= next_code(mut t, index)?.to_u32() << (8 * i.to_u32()) }
+    value
+}
+
+priv fn read_streams(mut d: Decoder, mut c: Stream, mut t: Tokens, count: u64, arithmetic: bool) needs { External } fails { Error } {
+    t.streams.clear()
+    t.data.clear()
+    while c.at < c.data.len() {
+        let desc = byte(mut c)?
+        let kind = (desc & 63).to_u64()
+        if kind >= 13 { fail Error.Invalid }
+        if (desc & 128) != 0 {
+            if t.streams.len() == 128 * 13 { fail Error.Limit }
+            let generated = if kind == 0 { Descriptor {} } else { Descriptor { length: count, generated: kind.to_i32() } }
+            t.streams.push(generated)
+            for i in 1..13 { t.streams.push(Descriptor {}) }
+        }
+        if t.streams.len() == 0 { fail Error.Invalid }
+        let slot = t.streams.len() - 13 + kind
+        if (desc & 64) != 0 {
+            let column = byte(mut c)?.to_u64()
+            let code = byte(mut c)?.to_u64()
+            let at = column * 13 + code
+            if code >= 13 || at >= t.streams.len() || t.streams[at].generated == -1 { fail Error.Invalid }
+            t.streams[slot] = t.streams[at]
+        } else {
+            let compressed = uint7(mut c)?
+            let from = take(mut c, compressed)?
+            let packed = c.data[from..from + compressed]
+            let h = Stream { data: packed }
+            let flags = byte(mut h)?
+            let size = if (flags & 16) == 0 || (arithmetic && (flags & 8) != 0) { uint7(mut h)? } else { 0u64 }
+            let start = t.data.len()
+            if size > d.limit - start { fail Error.Limit }
+            t.data.resize_u8(start + size, 0)
+            let dst = t.data.slice_mut(start, start + size)
+            block(mut d, packed, mut dst, 0, arithmetic)?
+            t.streams[slot] = Descriptor { start, length: size, generated: -2 }
+        }
+    }
+}
+
+@inline(always)
+priv fn copy_name(mut dst: [u8], mut at: u64, begin: u32, n: u32) fails { Error } {
+    let len = n.to_u64()
+    if len > dst.len() - at || begin.to_u64() + len > at { fail Error.Invalid }
+    let from = begin.to_u64()
+    if len == 1 { dst[at] = dst[from] }
+    else if len >= 8 {
+        let i: u64 = 0
+        while i < len - 8 {
+            let word = std.bytes.load_u64_le(dst, from + i)
+            std.bytes.store_u64_le_slice(mut dst, at + i, word)
+            i += 8
+        }
+        let tail = std.bytes.load_u64_le(dst, from + len - 8)
+        std.bytes.store_u64_le_slice(mut dst, at + len - 8, tail)
+    } else { std.slice.copy_within(mut dst, at, from, len) }
+    at += len
+}
+
+priv fn digits(mut dst: [u8], mut at: u64, number: u32, width: u64) fails { Error } {
+    let value = number
+    let buf: [u8; 10] = [0; 10]
+    let n: u64 = 0
+    loop {
+        buf[n] = '0' + (value % 10).to_u8()
+        n += 1
+        value /= 10
+        if value == 0 { break }
+    }
+    let len = std.num.max(n, width)
+    if len > dst.len() - at { fail Error.Invalid }
+    for i in 0..len - n { dst[at + i] = '0' }
+    for i in 0..n { dst[at + len - i - 1] = buf[i] }
+    at += len
+}
+
+priv fn token(mut t: Tokens, base: u64, kind: u64, prev: Token, mut dst: [u8], mut at: u64) -> Token fails { Error } {
+    let start = at
+    let value: u32 = 0
+    let width: u64 = 0
+    let ty: u8 = 0
+    match kind {
+        1 => {
+            loop {
+                let ch = next_code(mut t, base + 1)?
+                if ch == 0 { break }
+                if at == dst.len() { fail Error.Invalid }
+                dst[at] = ch
+                at += 1
+            }
+            ty = 1
+        }
+        2 => {
+            if at == dst.len() { fail Error.Invalid }
+            dst[at] = next_code(mut t, base + 2)?
+            at += 1
+            ty = 1
+        }
+        3 | 7 => {
+            value = next_number(mut t, base + kind)?
+            if kind == 3 { width = next_code(mut t, base + 4)?.to_u64(); ty = 3 } else { ty = 2 }
+        }
+        8 | 9 => {
+            ty = if kind == 9 { 3 } else { 2 }
+            if prev.kind != ty { fail Error.Invalid }
+            value = prev.value.wrapping_add(next_code(mut t, base + kind)?.to_u32())
+            if ty == 3 { width = prev.len.to_u64() }
+        }
+        10 => {
+            if prev.kind == 0 { fail Error.Invalid }
+            copy_name(mut dst, mut at, prev.begin, prev.len)?
+            return prev
+        }
+        11 | 12 => ()
+        _ => fail Error.Invalid
+    }
+    if ty >= 2 { digits(mut dst, mut at, value, width)? }
+    Token { value, begin: start.to_u32(), len: (at - start).to_u32(), kind: ty }
+}
+
+priv fn names(mut t: Tokens, count: u64, limit: u64, mut dst: [u8]) fails { Error } {
+    t.names.clear()
+    t.tokens.clear()
+    let at: u64 = 0
+    for i in 0..count {
+        let start = at
+        let kind = next_code(mut t, 0)?.to_u64()
+        if kind != 5 && kind != 6 { fail Error.Invalid }
+        let distance = next_number(mut t, kind)?.to_u64()
+        if distance > i { fail Error.Invalid }
+        let prior = if distance == 0 { Name {} } else { t.names[i - distance] }
+        if kind == 5 {
+            if distance == 0 { fail Error.Invalid }
+            copy_name(mut dst, mut at, prior.begin, prior.len)?
+            t.names.push(Name { begin: start.to_u32(), len: prior.len, first: prior.first, count: prior.count })
+        } else {
+            let first = t.tokens.len()
+            let pos: u64 = 1
+            let prefix = true
+            let matched: u64 = 0
+            loop {
+                let base = pos * 13
+                let ty = next_code(mut t, base)?.to_u64()
+                let prev = if pos <= prior.count.to_u64() { t.tokens[prior.first.to_u64() + pos - 1] } else { Token {} }
+                // Consecutive MATCH tokens at the front spell one
+                // contiguous prefix of the preceding decoded name.
+                let next = prev
+                if prefix && ty == 10 {
+                    if prev.kind == 0 { fail Error.Invalid }
+                    matched += prev.len.to_u64()
+                } else {
+                    if prefix && matched != 0 {
+                        if matched > prior.len.to_u64() { fail Error.Invalid }
+                        copy_name(mut dst, mut at, prior.begin, matched.to_u32())?
+                    }
+                    prefix = false
+                    next = token(mut t, base, ty, prev, mut dst, mut at)?
+                }
+                if t.tokens.len() >= limit / 16 { fail Error.Limit }
+                t.tokens.push(next)
+                if ty == 12 { break }
+                pos += 1
+            }
+            t.names.push(Name { begin: start.to_u32(), len: (at - start).to_u32(),
+                first: first.to_u32(), count: (t.tokens.len() - first).to_u32() })
+        }
+        if at == dst.len() { fail Error.Invalid }
+        dst[at] = 0
+        at += 1
+    }
+    if at != dst.len() { fail Error.Invalid }
+}
+
+priv fn tok3(mut d: Decoder, data: [u8], mut dst: [u8]) needs { External } fails { Error } {
+    let c = Stream { data }
+    let len = word(mut c)?.to_u64()
+    let count = word(mut c)?.to_u64()
+    let arith = byte(mut c)? != 0
+    if len > d.limit || count > 10000000 || count > d.limit / 16 || dst.len() > 4294967295 { fail Error.Limit }
+    if dst.len() > len + 1024 || count > dst.len() { fail Error.Invalid }
+    let t = std.mem.replace(mut d.tok, empty_tokens())
+    read_streams(mut d, mut c, mut t, count, arith)?
+    names(mut t, count, d.limit, mut dst)?
+    d.tok = move t
+}

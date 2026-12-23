@@ -1,0 +1,19 @@
+namespace bytes_example
+
+// The data and the pattern may contain any bytes. Convert to UTF-8 only
+// for display, after we've found the records we want.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let data = b"ok\r\nERROR=a\x00b\nERROR=\xff\n"
+        let search = bstr.finder("ERROR=")
+        let lines = bstr.lines(data)
+        while lines.next() is .Some(line) {
+            if search.find(line) != 0 { continue }
+            let .Some(parts) = bstr.split_once_str(line, "=") else { continue }
+            let (_, value) = parts
+            let text = bstr.escape_bytes(value)
+            std.sys.Stdio.write_out("$text\n") ?? return 1
+        }
+        0
+    }
+}

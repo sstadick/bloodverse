@@ -1,0 +1,5 @@
+Package {
+    name: "codec_example"
+    entry: "codec_example.main"
+    deps: [Dep { name: "cramcodecs" }, Dep { name: "cramextras", allow_ffi: true }]
+}

@@ -1,0 +1,140 @@
+namespace seqair
+
+/// Caller-owned alignment in stored orientation. Positions are zero-based,
+/// -1 means unavailable. CIGAR operations are packed BAM words. Sequence
+/// holds ASCII IUPAC bases and qualities holds raw Phred values. Supply
+/// an empty slice for absent bases or qualities and raw BAM tags for aux.
+pub struct Alignment {
+    pub name: [u8] = "*"
+    pub tid: i32 = -1
+    pub pos: i32 = -1
+    pub flags: u16 = 0
+    pub mapq: u8 = 0
+    pub mate_tid: i32 = -1
+    pub mate_pos: i32 = -1
+    pub template_len: i32 = 0
+    pub cigar: [u32]
+    pub sequence: [u8] = ""
+    pub qualities: [u8] = ""
+    pub aux: [u8] = ""
+}
+
+priv fn record_bin(pos: i32, span: u64) -> u16 {
+    if pos < 0 { return 4680 }
+    let first = pos.to_u64()
+    let last = first + std.num.max(span, 1) - 1
+    for i in 0..5 {
+        let shift = 14 + i * 3
+        if (first >> shift) == (last >> shift) {
+            let base = ((1u64 << (15 - 3 * i)) - 1) / 7
+            return (base + (first >> shift)).to_u16()
+        }
+    }
+    0
+}
+
+@inline
+priv fn symbol(c: u8, sam: bool) -> u8 {
+    let index = (c & 223).wrapping_sub('A')
+    if index < 26 {
+        let code = b"\x01\x0e\x02\x0d\xff\xff\x04\x0b\xff\xff\x0c\xff\x03\x0f\xff\xff\xff\x05\x06\x08\xff\x07\x09\xff\x0a\xff"[index.to_u64()]
+        if code < 16 { return code }
+        if sam { return 15 }
+    }
+    if c == '=' { return 0 }
+    if sam && c == '.' { return 15 }
+    255
+}
+
+@inline(always)
+priv fn pack(a: Alignment, references: u64, mut out: Vec<u8>, sam: bool) -> Record from { out } fails { Error } {
+    out.clear()
+    errdefer out.clear()
+    let n = a.sequence.len()
+    let count = a.cigar.len()
+    if !valid_id(a.tid, references) || !valid_id(a.mate_tid, references) || a.pos < -1 || a.mate_pos < -1 ||
+        a.name.len() > 254 || bstr.find_byte(a.name, 0) >= 0 || n > 2147483647 ||
+        count > 536870911 || a.aux.len() > 2147483647 || (a.qualities.len() != 0 && a.qualities.len() != n) {
+        fail Error.Record
+    }
+    let long = count > 65535
+    let span: u64 = 0
+    let query: u64 = 0
+    for op in a.cigar {
+        let code = op & 15
+        if code > 8 { fail Error.Cigar }
+        if code < 2 || code == 4 || code >= 7 { query += (op >> 4).to_u64() }
+        if code == 0 || code == 2 || code == 3 || code >= 7 { span += (op >> 4).to_u64() }
+    }
+    if sam && count != 0 && n > 0 && n != query { fail Error.Cigar }
+    let ops = if long { 2u64 } else { count }
+    let size = 33 + a.name.len() + ops * 4 + (n + 1) / 2 + n + a.aux.len()
+    let existing = false
+    if long {
+        if n > 268435455 || span > 268435455 { fail Error.Cigar }
+        let (cg, words) = tags(a.aux, 0)?
+        existing = cg != 0
+        if existing {
+            if words.to_u64() != count { fail Error.Cigar }
+            for i in 0..count {
+                if std.bytes.load_u32_le(a.aux, cg + 4 * i) != a.cigar[i] { fail Error.Cigar }
+            }
+        } else { size += 8 + 4 * count }
+    }
+    if size > 2147483647 { fail Error.Record }
+    out.reserve_u8(size)
+    // The 32-byte core has fixed offsets. Reserve it once.
+    out.resize_u8(32, 0)
+    let core = out.slice_mut(0, 32)
+    std.bytes.store_u32_le_slice(mut core, 0, a.tid.to_u32())
+    std.bytes.store_u32_le_slice(mut core, 4, a.pos.to_u32())
+    core[8] = (a.name.len() + 1).to_u8()
+    core[9] = a.mapq
+    std.bytes.store_u16_le_slice(mut core, 10, record_bin(a.pos, if (a.flags & 4) != 0 { 1 } else { span }))
+    std.bytes.store_u16_le_slice(mut core, 12, ops.to_u16())
+    std.bytes.store_u16_le_slice(mut core, 14, a.flags)
+    std.bytes.store_u32_le_slice(mut core, 16, n.to_u32())
+    std.bytes.store_u32_le_slice(mut core, 20, a.mate_tid.to_u32())
+    std.bytes.store_u32_le_slice(mut core, 24, a.mate_pos.to_u32())
+    std.bytes.store_u32_le_slice(mut core, 28, a.template_len.to_u32())
+    out.push_bytes(a.name)
+    out.push(0)
+    if long {
+        out.push_u32_le((n.to_u32() << 4) | 4)
+        out.push_u32_le((span.to_u32() << 4) | 3)
+    } else {
+        for word in a.cigar { out.push_u32_le(word) }
+    }
+    let start = out.len()
+    let stop = start + (n + 1) / 2
+    if n != 0 {
+        out.resize_u8(stop, 0)
+        let dst = out.slice_mut(start, stop)
+        pack_symbols(a.sequence, sam, mut dst)?
+        if a.qualities.len() == 0 {
+            out.resize_u8(out.len() + n, 255)
+        } else if sam {
+            qualities(a.qualities, true, mut out)?
+        } else { out.push_bytes(a.qualities) }
+    }
+    out.push_bytes(a.aux)
+    if long && !existing {
+        out.push_bytes(b"CGBI")
+        out.push_u32_le(count.to_u32())
+        for word in a.cigar { out.push_u32_le(word) }
+    }
+    if long || a.aux.len() != 0 { return parse_record(out.view_of(), references)? }
+    // With unmodified CIGAR words and no tags, all fields are known.
+    // Reuse the validation from the parser without rereading the body.
+    let end = record_end(a.pos, a.flags, count.to_u32(), n.to_u32(), query, span)?
+    Record { raw: out.view_of(), tid: a.tid, pos: a.pos, end, reference_len: span.to_u32(),
+        flags: a.flags, mapq: a.mapq, mate_tid: a.mate_tid, mate_pos: a.mate_pos,
+        template_len: a.template_len, seq_len: n.to_u32(), name_len: (a.name.len() + 1).to_u8(),
+        cigar_len: count.to_u32(), cigar_at: (33 + a.name.len()).to_u32(), sequence_at: start.to_u32() }
+}
+
+/// Replace out with a validated BAM record body. The returned record
+/// borrows out. More than 65535 operations use the CG array convention.
+pub fn encode(a: Alignment, references: u64, mut out: Vec<u8>) -> Record from { out } fails { Error } {
+    pack(a, references, mut out, false)?
+}

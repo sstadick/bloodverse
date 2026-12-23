@@ -1,0 +1,240 @@
+namespace seqair
+
+/// Retained scratch and one packed record. Reuse across lines and files.
+pub struct SamParser {
+    priv words: Vec<u32>
+    priv aux: Vec<u8>
+    priv packed: Vec<u8>
+    priv last: i32 = -1
+}
+
+/// Start a parser with empty buffers.
+pub fn SamParser.new() -> SamParser { SamParser { words: [], aux: [], packed: [] } }
+
+@inline
+priv fn number(s: [u8], limit: u64) -> u64 fails { Error } {
+    if s.len() == 0 || s[0] == '+' { fail Error.Record }
+    let n = bstr.parse_u64(s) catch { _ => fail Error.Record }
+    if n > limit { fail Error.Record }
+    n
+}
+
+priv fn parse_cigar(mut words: Vec<u32>, text: [u8]) fails { Error } {
+    words.clear()
+    if bstr.equal(text, b"*") { return }
+    if text.len() == 0 { fail Error.Cigar }
+    let start: u64 = 0
+    let n: u32 = 0
+    for i in 0..text.len() {
+        let digit = text[i].wrapping_sub('0')
+        if digit <= 9 {
+            n = n * 10 + digit.to_u32()
+            if n > 268435455 { fail Error.Cigar }
+        } else {
+            let op = bstr.find_byte(b"MIDNSHP=X", text[i])
+            if op < 0 || start == i { fail Error.Cigar }
+            words.push((n << 4) | op.to_u32())
+            n = 0
+            start = i + 1
+        }
+    }
+    if start != text.len() { fail Error.Cigar }
+}
+
+@inline
+priv fn lookup(h: Header, name: [u8], last: i32) -> i32 fails { Error } {
+    if last >= 0 && last.to_u64() < h.len() && bstr.equal(name, h.name(last.to_u64())) { return last }
+    if bstr.equal(name, b"*") { return -1 }
+    let .Some(id) = h.reference_id(name) else { fail Error.Record }
+    id.to_i32()
+}
+
+priv fn sam_aux(mut p: SamParser, line: [u8], begin: u64, length: u64, placed: bool) fails { Error } {
+    p.aux.clear()
+    let start = begin
+    let promoted = false
+    while start <= line.len() {
+        let tab = bstr.find_byte(line[start..], '\t')
+        let end = if tab < 0 { line.len() } else { start + tab.to_u64() }
+        let offset = p.aux.len()
+        parse_tag(mut p.aux, line[start..end])?
+        start = end + 1
+        if !placed || promoted || p.words.len() == 0 || length > 268435455 ||
+            p.words[0] != ((length.to_u32() << 4) | 4) { continue }
+        let tag = p.aux.view_of()[offset..]
+        if tag.len() < 8 || tag[0] != 'C' || tag[1] != 'G' || tag[2] != 'B' ||
+            (tag[3] != 'I' && tag[3] != 'i') { continue }
+        let count = std.bytes.load_u32_le(tag, 4).to_u64()
+        if count >= p.words.len() {
+            p.words.clear()
+            for i in 0..count { p.words.push(std.bytes.load_u32_le(tag, 8 + i * 4)) }
+            p.aux.truncate(offset)
+            promoted = true
+        }
+    }
+}
+
+@inline
+priv fn strip_line(line: [u8]) -> [u8] {
+    let n = line.len()
+    if n > 0 && line[n - 1] == '\n' { n -= 1 }
+    if n > 0 && line[n - 1] == '\r' { n -= 1 }
+    line[..n]
+}
+
+/// Parse a single SAM alignment, optionally terminated by LF or CRLF.
+/// The returned record borrows the parser until the next call.
+pub fn SamParser.parse(mut p: SamParser, h: Header, row: [u8]) -> Record from { p } fails { Error } {
+    let line = strip_line(row)
+    if line.len() > 16777216 { fail Error.Record }
+    let ends: [u64; 12] = [0; 12]
+    let col: u64 = 0
+    let base: u64 = 0
+    // Locate the mandatory columns and reject embedded line terminators
+    // in a single pass. Most records carry nine tabs in the first block.
+    while line.len() - base >= 64 && col < 11 {
+        let mask = std.bytes.mask64_4(line, base, '\t', '\n', '\r', 0)
+        while mask != 0 && col < 11 {
+            let at = base + mask.trailing_zeros()
+            if line[at] != '\t' || at == ends[col] { fail Error.Record }
+            col += 1
+            ends[col] = at + 1
+            mask = mask.clear_lowest()
+        }
+        base += 64
+    }
+    while base < line.len() && col < 11 {
+        let ch = line[base]
+        if ch == '\t' {
+            if base == ends[col] { fail Error.Record }
+            col += 1
+            ends[col] = base + 1
+        } else if ch == 0 || ch == '\r' || ch == '\n' { fail Error.Record }
+        base += 1
+    }
+    if col < 10 || ends[10] >= line.len() { fail Error.Record }
+    if col == 10 { ends[11] = line.len() + 1 }
+    else if bstr.find_byte(line[ends[11]..], 0) >= 0 { fail Error.Record }
+    let name = line[..ends[1] - 1]
+    for ch in name { if ch < 33 || ch > 126 || ch == '@' { fail Error.Record } }
+    let flag = line[ends[1]..ends[2] - 1]
+    if flag.len() > 1 && flag[0] == '0' { fail Error.Record }
+    let flags = number(flag, 65535)?.to_u16()
+    let tid = lookup(h, line[ends[2]..ends[3] - 1], p.last)?
+    p.last = tid
+    let pos = number(line[ends[3]..ends[4] - 1], 2147483648)?.to_i64() - 1
+    if pos < 0 { tid = -1 }
+    let mapq = number(line[ends[4]..ends[5] - 1], 255)?.to_u8()
+    parse_cigar(mut p.words, line[ends[5]..ends[6] - 1])?
+    if tid < 0 || p.words.len() == 0 { flags |= 4 }
+    let other = line[ends[6]..ends[7] - 1]
+    let mate_pos = number(line[ends[7]..ends[8] - 1], 2147483648)?.to_i64() - 1
+    let mate_tid = if mate_pos == -1 { -1 } else if bstr.equal(other, b"=") { tid } else { lookup(h, other, tid)? }
+    let template = signed_value(line[ends[8]..ends[9] - 1], -2147483648, 2147483647) catch { _ => fail Error.Record }
+    let seq = line[ends[9]..ends[10] - 1]
+    let qual = line[ends[10]..ends[11] - 1]
+    if bstr.equal(seq, b"*") { seq = seq[..0] }
+    if bstr.equal(qual, b"*") { qual = qual[..0] }
+    sam_aux(mut p, line, ends[11], seq.len(), tid >= 0 && pos >= 0)?
+    let a = Alignment {
+        name, tid, pos: pos.to_i32(), flags, mapq, mate_tid, mate_pos: mate_pos.to_i32(),
+        template_len: template.to_i32(), cigar: p.words, sequence: seq, qualities: qual, aux: p.aux
+    }
+    pack(a, h.len(), mut p.packed, true)?
+}
+
+priv fn sam_line<S: ?Discard + io.BufRead>(mut source: S, request: (mut S, u64) -> () fails E) -> u64 fails { E, Error } {
+    let checked: u64 = 0
+    loop {
+        let data = source.unread()
+        let found = bstr.find_byte(data[checked..], '\n')
+        if found >= 0 {
+            let size = checked + found.to_u64() + 1
+            if size > 16777218 { fail Error.Record }
+            return size
+        }
+        checked = data.len()
+        if checked > 16777217 { fail Error.Record }
+        request(mut source, checked + 1)?
+        if source.unread().len() == checked { return checked }
+    }
+}
+
+/// Consume the SAM header from a buffered source, leaving the first alignment
+/// unread. The refill callback exposes at least n bytes unless EOF intervenes.
+pub fn read_sam_header<S: ?Discard + io.BufRead>(mut source: S, request: (mut S, u64) -> () fails E)
+    -> Header fails { Error, E } {
+    let h = empty_header()
+    loop {
+        if source.unread().len() == 0 { request(mut source, 1)? }
+        if source.unread().len() == 0 || source.unread()[0] != '@' { break }
+        let size = sam_line(mut source, request)?
+        let line = strip_line(source.unread()[..size])
+        if line.len() + h.text.len() >= 16777216 { fail Error.Header }
+        header_line(mut h, line)?
+        source.advance(size)
+    }
+    h
+}
+
+/// Plain or BGZF SAM stream. The header is retained for all records.
+pub linear struct SamReader { priv info: Header, priv records: SamRecords }
+
+/// SAM records separated from the dictionary for simultaneous access.
+pub linear struct SamRecords { priv source: bgzf.Input, priv parser: SamParser, priv pending: u64 = 0 }
+
+/// Open a SAM file. BGZF is recognized by content.
+pub fn SamReader.open(path: str) -> SamReader needs { std.sys.Fs, std.sys.Stdio }
+    fails { Error, bgzf.Error, std.sys.IoError } {
+    SamReader.new(io.Reader.open(path)?)?
+}
+
+/// Take ownership of a buffered source, including stdin. Plain SAM and
+/// BGZF SAM are accepted. Ordinary gzip is unsupported.
+pub fn SamReader.new(move input: io.Reader) -> SamReader needs { std.sys.Fs, std.sys.Stdio }
+    fails { Error, bgzf.Error, std.sys.IoError } {
+    let source = bgzf.Input.new(move input)?
+    let info = read_sam_header(mut source, { mut r, n => let _ = r.peek(n)? }) catch { e => {
+        source.close_quiet()
+        fail e
+    } }
+    SamReader { info, records: SamRecords { source, parser: SamParser.new() } }
+}
+
+/// Borrow the parsed header.
+pub fn SamReader.header(r: SamReader) -> view Header { r.info }
+
+/// Separate the header and records so both can be borrowed while writing.
+pub fn SamReader.into_parts(move r: SamReader) -> (Header, SamRecords) {
+    let SamReader { info, records } = move r
+    (info, records)
+}
+
+/// Release the underlying stream.
+pub fn SamReader.close_quiet(move r: SamReader) needs { std.sys.Fs } {
+    let SamReader { info: _, records } = move r
+    records.close_quiet()
+}
+
+/// Release a separated SAM stream.
+pub fn SamRecords.close_quiet(move r: SamRecords) needs { std.sys.Fs } {
+    let SamRecords { parser: _, pending: _, source } = move r
+    source.close_quiet()
+}
+
+/// Parse one line with the original header. Return None at clean EOF.
+pub fn SamRecords.next(mut r: SamRecords, h: Header) -> Option<Record> from { r }
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, bgzf.Error, std.sys.IoError } {
+    r.source.consume(r.pending)
+    r.pending = 0
+    let n = sam_line(mut r.source, { mut s, want => let _ = s.peek(want)? })?
+    if n == 0 { return .None }
+    r.pending = n
+    .Some(r.parser.parse(h, r.source.buffer()[..n])?)
+}
+
+/// Borrow one parsed SAM alignment until the next call. None means EOF.
+pub fn SamReader.next(mut r: SamReader) -> Option<Record>
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, bgzf.Error, std.sys.IoError } {
+    r.records.next(r.info)?
+}

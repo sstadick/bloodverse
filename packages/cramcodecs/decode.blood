@@ -1,0 +1,86 @@
+namespace cramcodecs
+
+/// Checked compressed input errors. Limit refers to an individual block.
+@derive(Copy, Eq, Show)
+pub enum Error { Truncated, Invalid, Unsupported, Limit }
+
+@derive(Copy)
+priv struct Stream {
+    priv data: [u8]
+    priv at: u64 = 0
+}
+
+@inline(always)
+priv fn byte(mut s: Stream) -> u8 fails { Error } {
+    if s.at >= s.data.len() { fail Error.Truncated }
+    let value = s.data[s.at]
+    s.at += 1
+    value
+}
+
+@inline
+priv fn take(mut s: Stream, n: u64) -> u64 fails { Error } {
+    let start = s.at
+    if n > s.data.len() - start { fail Error.Truncated }
+    s.at += n
+    start
+}
+
+@inline
+priv fn word(mut s: Stream) -> u32 fails { Error } {
+    let start = take(mut s, 4)?
+    std.bytes.load_u32_le(s.data, start)
+}
+
+@inline
+priv fn uint7(mut s: Stream) -> u64 fails { Error } {
+    let value: u64 = 0
+    for i in 0..5 {
+        let b = byte(mut s)?
+        value = (value << 7) | (b & 127).to_u64()
+        if b < 128 && value <= 4294967295 { return value }
+    }
+    fail Error.Invalid
+}
+
+/// Reusable entropy decoding state. Give each worker a separate instance.
+pub struct Decoder {
+    priv limit: u64
+    priv tok: Tokens
+    priv models: Vec<u32>
+    priv contexts: buf<u32>
+    priv table: Table
+    priv matrix: Vec<u8>
+    priv body: Vec<u8>
+    priv expanded: Vec<u8>
+    priv metadata: Vec<u8>
+}
+
+/// Bound decoded block and intermediate buffer lengths in bytes.
+pub fn Decoder.new(limit: u64) -> Decoder {
+    Decoder { limit, tok: empty_tokens(), contexts: std.buf.filled<u32>(0, 0), models: [], matrix: [], body: [], expanded: [], metadata: [], table: Table { entries: std.buf.filled<u32>(0, 0) } }
+}
+
+/// Replace out with exactly size decoded bytes. Method numbers follow
+/// the CRAM block header. Invalid data clears the destination.
+pub fn Decoder.decode(mut d: Decoder, method: u8, data: [u8], size: u64, mut out: Vec<u8>) fails { Error } {
+    provide { Builtin } { d.decode_with(method, data, size, mut out)? }
+}
+
+/// Decode with an application-supplied provider for optional methods.
+pub fn Decoder.decode_with(mut d: Decoder, method: u8, data: [u8], size: u64, mut out: Vec<u8>)
+    needs { External } fails { Error } {
+    out.clear()
+    errdefer out.clear()
+    if size > d.limit { fail Error.Limit }
+    if method < 2 || method > 8 { fail Error.Unsupported }
+    out.resize_u8(size, 0)
+    let dst = out.slice_mut(0, size)
+    match method {
+        2 | 3 => legacy(method, data, mut dst)?
+        4 => rans4(mut d.table, data, mut dst)?
+        7 => fqz(mut d, data, mut dst)?
+        8 => tok3(mut d, data, mut dst)?
+        _ => block(mut d, data, mut dst, 0, method == 6)?
+    }
+}

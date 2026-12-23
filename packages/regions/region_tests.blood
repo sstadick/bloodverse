@@ -1,0 +1,75 @@
+namespace regions
+
+priv struct Memory {
+    priv data: Vec<u8>
+    priv begin: u64 = 0
+    priv end: u64 = 0
+}
+
+impl io.BufRead for Memory {
+    fn unread(r: Self) -> [u8] { r.data.view_of()[r.begin..r.end] }
+    fn advance(mut r: Self, n: u64) { r.begin += n }
+}
+
+priv fn lookup(name: [u8]) -> Option<Reference> {
+    if bstr.equal(name, "chrA") { return .Some(Reference { id: 1, length: 100 }) }
+    if bstr.equal(name, "chrB") { return .Some(Reference { id: 0, length: 50 }) }
+    .None
+}
+
+priv fn parse(data: [u8], format: Format) -> Vec<intervals.Interval> fails { Error } {
+    let source = Memory { data: data.to_vec() }
+    let out: Vec<intervals.Interval> = []
+    read_with(mut source, format, lookup, mut out, { mut r, n =>
+        r.end = std.num.min(r.data.len(), std.num.max(r.end, r.begin + n))
+    })?
+    out
+}
+
+test "BED clipping and VCF position conversion across arbitrary read boundaries" {
+    let text = b"\xef\xbb\xbf#skip\ntrack name=test\nbrowser position x\r\nchrB\t48\t99\tx\n\nchrA\t4\t4\nchrB\t50\t60\nchrA\t1\t4"
+    let rows = parse(text, .Bed)?
+    assert rows.len() == 2 && rows[0].sequence == 0 && rows[0].begin == 48 && rows[0].end == 50
+    assert rows[1].sequence == 1 && rows[1].begin == 1 && rows[1].end == 4
+    let vcf = parse("#CHROM\nchrA\t1\t.\tACA\tG\t.\t.\t.\nchrB\t50\t.\tA\tG\t.\t.\t.\t1\n", .Variants)?
+    assert vcf.len() == 2 && vcf[0].begin == 0 && vcf[0].end == 1
+    assert vcf[1].sequence == 0 && vcf[1].begin == 49 && vcf[1].end == 50
+    for data in ["missing\t1\t2", "chrA\t2\t1", "chrA\t2", "chrA\t1\t4294967296", "chrA\t-1\t2"] {
+        let bad = try parse(data, .Bed)
+        assert bad is .Err(_)
+    }
+    let zero = try parse("chrA\t0\t.\tA\tG\t.\t.\t.", .Variants)
+    let short = try parse("chrA\t3\t.\tA\tG\t.\t.", .Variants)
+    assert zero is .Err(_) && short is .Err(_)
+}
+
+test "BCF site dictionary, skipped genotypes and truncated payloads" {
+    let data: Vec<u8> = b"BCF\x02\x02"
+    let header = b"##contig=<ID=chrA,IDX=7>\n##contig=<ID=chrB,Description=\"x,IDX=9\",IDX=3>\n##contig=<ID=extra,IDX=8>\n\x00"
+    data.push_u32_le(header.len().to_u32())
+    data.push_bytes(header)
+    let boundary = data.len()
+    data.push_u32_le(28)
+    data.push_u32_le(13)
+    data.push_u32_le(3)
+    data.push_u32_le(19)
+    for i in 0..33 { data.push(0) }
+    let rows = parse(data, .Variants)?
+    assert rows.len() == 1 && rows[0].sequence == 0 && rows[0].begin == 19 && rows[0].end == 20
+    for i in 4..data.len() {
+        if i == boundary { continue }
+        let truncated = try parse(data.view_of()[..i], .Variants)
+        assert truncated is .Err(_)
+    }
+    data.put_u32_le(boundary + 8, 8)
+    let unknown = try parse(data, .Variants)
+    assert unknown is .Err(_)
+}
+
+test "borrowed BED rows keep empty spans and reject reversed coordinates with the line number" {
+    let .Some(span) = bed("chr1\t42\t42\tx\r\n", 8)? else { assert false; return }
+    assert bstr.equal(span.name, "chr1") && span.begin == 42 && span.end == 42
+    assert bed("# comment", 9)?.is_none()
+    let result = try bed("chr1\t100\t99", 12)
+    if result is .Err(problem) { assert problem.record == 12 } else { assert false }
+}

@@ -1,0 +1,40 @@
+namespace perbase
+
+priv fn check_fields(row: Counts, mut actual: std.bytes.Bytes, mut expected: std.bytes.Bytes) {
+    let start = actual.len()
+    write_counts(mut actual, row)
+    expected.clear()
+    for i in 0..6 {
+        expected.push_byte('\t')
+        expected.push_u64(row.values[i])
+    }
+    assert bstr.equal(actual.view_range(start, actual.len()), expected)
+}
+
+test "write depth and five counts across widths, bases, mixtures and deletions" {
+    let data = std.bytes.Bytes.with_capacity(7)
+    let want = std.bytes.Bytes.new()
+    data.push_str("chr1\t1")
+    for depth in [0u64, 1, 2, 8, 9, 10, 11, 42, 98, 99, 100, 101, 999, 1000, 100000, 4294967295] {
+        let row = Counts {}
+        row.values[0] = depth
+        // Deletions contribute to depth but to none of the five bases.
+        check_fields(row, mut data, mut want)
+        for lane in 1..=5 {
+            row.values[lane] = depth
+            check_fields(row, mut data, mut want)
+            row.values[lane] = 0
+        }
+        let random = std.rand.seeded(23)
+        for trial in 0..128 {
+            let left = depth
+            for lane in 1..=5 {
+                let count = random.below(left + 1)
+                row.values[lane] = count
+                left -= count
+            }
+            check_fields(row, mut data, mut want)
+        }
+    }
+    assert bstr.equal(data.view_range(0, 6), "chr1\t1")
+}

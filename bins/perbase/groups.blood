@@ -1,0 +1,188 @@
+namespace perbase
+
+priv const NONE: u32 = 4294967295
+
+@derive(Copy)
+priv struct Group {
+    priv representative: u32
+    priv end: u32
+    priv overlap: bool = false
+    priv head: u32 = 4294967295
+    priv second: u32 = 4294967295
+    priv multiple: bool = false
+}
+
+priv struct Groups {
+    priv pairs: Vec<pileup.Selection>
+    priv info: Vec<Info>
+    priv groups: Vec<Group>
+    priv table: Vec<u32>
+    priv touched: Vec<u32>
+    priv members: Vec<u32>
+    priv overlap: bool = false
+}
+
+priv fn new_groups() -> Groups { Groups { pairs: [], info: [], groups: [], table: [], touched: [], members: [] } }
+
+// The store owns the query names. Keep only indices in the table and
+// check full byte equality on a hash match. Precompute flags once per
+// read and bypass the per-column grouping for disjoint spans.
+priv fn prepare(mut g: Groups, s: pileup.Store, o: Options) {
+    g.pairs.clear()
+    g.info.clear()
+    g.info.reserve(s.len())
+    g.overlap = false
+    for i in 0..s.len() {
+        let r = s.read(i)
+        let passed = (r.flags & o.include) == o.include && (r.flags & o.exclude) == 0 && r.mapq >= o.mapq
+        g.info.push(Info { passed, first: (r.flags & 64) != 0, mapq: r.mapq })
+    }
+    if !o.mate || s.len() <= 1 { return }
+    g.groups.clear()
+    g.table.clear()
+    let size: u64 = 2
+    while size < 2 * s.len() { size *= 2 }
+    g.table.reserve(size)
+    for i in 0..size { g.table.push(NONE) }
+    for i in 0..s.len() {
+        let r = s.read(i)
+        if r.end == r.start || !s.admitted(i) { continue }
+        let name = s.name(i)
+        let slot = std.hash.wyhash(name, 0) & (size - 1)
+        loop {
+            let id = g.table[slot]
+            if id != NONE && !bstr.equal(name, s.name(g.groups[id.to_u64()].representative.to_u64())) {
+                slot = (slot + 1) & (size - 1)
+                continue
+            }
+            // Starts are sorted. Reuse the hash slot for the next
+            // component once no prior observation can still overlap it.
+            if id == NONE || r.start >= g.groups[id.to_u64()].end {
+                let group = g.groups.len().to_u32()
+                g.table[slot] = group
+                g.info[i].group = group
+                g.groups.push(Group { representative: i.to_u32(), end: r.end })
+                break
+            }
+            let j = id.to_u64()
+            g.info[i].group = id
+            if g.groups[j].second == NONE { g.groups[j].second = i.to_u32() }
+            else { g.groups[j].multiple = true }
+            g.groups[j].overlap = true
+            g.overlap = true
+            g.groups[j].end = std.num.max(g.groups[j].end, r.end)
+            break
+        }
+    }
+    if !g.overlap { return }
+    if o.strategy.priority == .Original && prepare_pairs(mut g, s) { return }
+    for inf in mut g.info {
+        if inf.group != NONE && !g.groups[inf.group.to_u64()].overlap { inf.group = NONE }
+    }
+}
+
+// Original depends only on read flags and mapping quality. With at
+// most two overlapping reads per name, the winner is constant throughout
+// the intersection, including deletions and skips.
+priv fn prepare_pairs(mut g: Groups, s: pileup.Store) -> bool {
+    for group in g.groups {
+        if group.overlap && group.multiple { return false }
+    }
+    g.pairs.reserve(s.len())
+    for info in g.info { g.pairs.push(pileup.Selection { passed: info.passed }) }
+    for group in g.groups {
+        if !group.overlap { continue }
+        let i = group.representative.to_u64()
+        let j = group.second.to_u64()
+        let later = s.read(j)
+        let end = std.num.min(s.read(i).end, later.end)
+        let wins = prefer_original(g.info[j], g.info[i])
+        let loser = if wins { i } else { j }
+        let winner = if wins { j } else { i }
+        g.pairs[loser] = pileup.Selection { passed: g.info[loser].passed, mask_begin: later.start,
+            mask_end: end, resolved: g.info[winner].passed }
+    }
+    true
+}
+
+@inline
+priv fn prior(info: [Info], entries: [pileup.Entry], i: u32) -> u32 {
+    info[entries[i.to_u64()].read.to_u64()].link
+}
+
+@inline
+priv fn decision(info: [Info], entries: [pileup.Entry], i: u32, j: u32, mode: Strategy) -> (bool, u8) {
+    let a = entries[i.to_u64()]
+    let b = entries[j.to_u64()]
+    choose(a, b, info[a.read.to_u64()], info[b.read.to_u64()], mode)
+}
+
+priv fn pair(info: [Info], entries: [pileup.Entry], last: u32, prev: u32, mode: Strategy,
+    mut members: Vec<u32>) -> (u32, u32) {
+    if prior(info, entries, prev) == NONE {
+        let (best, _) = decision(info, entries, last, prev, mode)
+        return if best { (last, prev) } else { (prev, last) }
+    }
+    // Traverse in input order. Comparing against the most recently
+    // inserted entry first matters for ties and deletion fallbacks.
+    members.clear()
+    let at = last
+    while at != NONE { members.push(at); at = prior(info, entries, at) }
+    let n = members.len()
+    for i in 0..n / 2 {
+        let opposite = n - 1 - i
+        let first = members[i]
+        members[i] = members[opposite]
+        members[opposite] = first
+    }
+    for i in 1..n {
+        let x = members[i]
+        let j = i
+        while j > 0 {
+            let (before, _) = decision(info, entries, x, members[j - 1], mode)
+            if !before { break }
+            members[j] = members[j - 1]
+            j -= 1
+        }
+        members[j] = x
+    }
+    (members[0], members[1])
+}
+
+priv fn selection(g: Groups, i: u64) -> pileup.Selection {
+    if g.overlap { g.pairs[i] }
+    else { pileup.Selection { passed: g.info[i].passed } }
+}
+
+priv fn summarize(mut g: Groups, entries: [pileup.Entry], min_quality: u8, mode: Strategy) -> Counts {
+    let row = Counts {}
+    g.touched.clear()
+    for i in 0..entries.len() {
+        let e = entries[i]
+        let info = g.info[e.read.to_u64()]
+        if info.group == NONE {
+            count(mut row, e, info.passed, min_quality, 0, false)
+            continue
+        }
+        let id = info.group.to_u64()
+        let head = g.groups[id].head
+        if head == NONE { g.touched.push(info.group) }
+        g.info[e.read.to_u64()].link = head
+        g.groups[id].head = i.to_u32()
+    }
+    for group in g.touched {
+        let last = g.groups[group.to_u64()].head
+        g.groups[group.to_u64()].head = NONE
+        let prev = prior(g.info, entries, last)
+        if prev == NONE {
+            let e = entries[last.to_u64()]
+            count(mut row, e, g.info[e.read.to_u64()].passed, min_quality, 0, false)
+            continue
+        }
+        let (best, second) = pair(g.info, entries, last, prev, mode, mut g.members)
+        let (_, base) = decision(g.info, entries, best, second, mode)
+        let winner = entries[best.to_u64()]
+        count(mut row, winner, g.info[winner.read.to_u64()].passed, min_quality, base, true)
+    }
+    row
+}

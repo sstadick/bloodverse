@@ -1,0 +1,125 @@
+namespace seqair
+
+/// Write the BAM signature, header text and ordered binary dictionary.
+/// Supply the same dictionary used for each following record.
+pub fn Header.write_bam(h: Header, mut w: bgzf.Writer)
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let bytes: Vec<u8> = []
+    bytes.push_bytes(b"BAM\x01")
+    bytes.push_u32_le(h.text.len().to_u32())
+    w.write(bytes)?
+    w.write(h.text())?
+    bytes.clear()
+    bytes.push_u32_le(h.len().to_u32())
+    for i in 0..h.len() {
+        let name = h.name(i)
+        bytes.push_u32_le((name.len() + 1).to_u32())
+        bytes.push_bytes(name)
+        bytes.push(0)
+        bytes.push_u32_le(h.length(i))
+        if bytes.len() >= bgzf.PAYLOAD { w.write(bytes)?; bytes.clear() }
+    }
+    w.write(bytes)?
+}
+
+/// Emit a size-prefixed alignment, preserving all original record bytes.
+/// Keep records within a single block when their size allows.
+pub fn Record.write_bam(r: Record, mut w: bgzf.Writer)
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, bgzf.Error } {
+    let n = r.raw.len()
+    if n + 4 <= bgzf.PAYLOAD { w.reserve_record(n + 4)? }
+    let prefix: [u8; 4] = [n.to_u8(), (n >> 8).to_u8(), (n >> 16).to_u8(), (n >> 24).to_u8()]
+    w.write(prefix)?
+    w.write(r.raw)?
+}
+
+priv fn sq_lines(h: Header, mut out: Vec<u8>) fails { Error } {
+    for i in 0..h.len() {
+        if h.length(i) == 0 || bstr.memchr3('\t', '\n', '\r', h.name(i)) >= 0 { fail Error.Header }
+        out.push_bytes(b"@SQ\tSN:")
+        out.push_bytes(h.name(i))
+        out.push_bytes(b"\tLN:")
+        out.push_u64(h.length(i).to_u64())
+        out.push('\n')
+    }
+}
+
+/// Replace out with LF-terminated SAM header lines. Drop NUL padding,
+/// supply missing @SQ lines and reject conflicting dictionaries.
+pub fn Header.format_sam(h: Header, mut out: Vec<u8>) fails { Error } {
+    out.clear()
+    let text = h.text()
+    let n = text.len()
+    while n > 0 && text[n - 1] == 0 { n -= 1 }
+    let parsed = parse_header(text[..n])?
+    if parsed.len() > 0 {
+        if parsed.len() != h.len() { fail Error.Header }
+        for i in 0..h.len() {
+            if !bstr.equal(parsed.name(i), h.name(i)) || parsed.length(i) != h.length(i) { fail Error.Header }
+        }
+        out.push_bytes(parsed.text())
+    } else {
+        let rest = parsed.text()
+        if bstr.starts_with_str(rest, b"@HD\t") {
+            let stop = bstr.find_byte(rest, '\n').to_u64() + 1
+            out.push_bytes(rest[..stop])
+            rest = rest[stop..]
+        }
+        sq_lines(h, mut out)?
+        out.push_bytes(rest)
+    }
+}
+
+priv fn write_ref(h: Header, tid: i32, mut out: Vec<u8>) fails { Error } {
+    if tid < 0 { out.push('*'); return }
+    if tid.to_u64() >= h.len() { fail Error.Record }
+    out.push_bytes(h.name(tid.to_u64()))
+}
+
+/// Replace out with one SAM record, including LF. The dictionary must
+/// match the input. Numeric qualities above 93 have no SAM equivalent.
+pub fn Record.format_sam(r: Record, h: Header, mut out: Vec<u8>) fails { Error } {
+    out.clear()
+    let name = r.name()
+    out.reserve_u8(64 + name.len() + 2 * r.seq_len.to_u64() + 2 * r.cigar_len.to_u64() + r.aux().len())
+    if name.len() == 0 { out.push('*') } else {
+        for ch in name { if ch < 33 || ch > 126 || ch == '@' { fail Error.Record } }
+        out.push_bytes(name)
+    }
+    out.push('\t')
+    out.push_u64(r.flags.to_u64())
+    out.push('\t')
+    write_ref(h, r.tid, mut out)?
+    out.push('\t')
+    out.push_u64((r.pos.to_i64() + 1).to_u64())
+    out.push('\t')
+    out.push_u64(r.mapq.to_u64())
+    out.push('\t')
+    if r.cigar_len == 0 { out.push('*') }
+    for i in 0..r.cigar_len.to_u64() {
+        let word = r.cigar(i)
+        out.push_u64((word >> 4).to_u64())
+        out.push(b"MIDNSHP=X"[(word & 15).to_u64()])
+    }
+    out.push('\t')
+    if r.mate_tid >= 0 && r.mate_tid == r.tid { out.push('=') } else { write_ref(h, r.mate_tid, mut out)? }
+    out.push('\t')
+    out.push_u64((r.mate_pos.to_i64() + 1).to_u64())
+    out.push('\t')
+    out.push_i64(r.template_len.to_i64())
+    out.push('\t')
+    if r.seq_len == 0 { out.push('*') } else {
+        let start = out.len()
+        let stop = start + r.seq_len.to_u64()
+        out.resize_u8(stop, 0)
+        let dst = out.slice_mut(start, stop)
+        r.decode_bases(mut dst)
+    }
+    out.push('\t')
+    let q = r.qualities()
+    if q.len() == 0 || q[0] == 255 { out.push('*') } else {
+        qualities(q, false, mut out)?
+    }
+    format_tags(mut out, r)?
+    out.push('\n')
+}

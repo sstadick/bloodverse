@@ -1,0 +1,107 @@
+namespace seqair
+
+// Pack two groups of sixteen symbols at a time. The lookup uses zero
+// for letters outside the IUPAC set, with an explicit exception for '='.
+priv const A_TO_P: [u8; 16] = [1, 14, 2, 13, 0, 0, 4, 11, 0, 0, 12, 0, 3, 15, 0, 0]
+priv const Q_TO_Z: [u8; 16] = [0, 5, 6, 8, 0, 7, 9, 0, 10, 0, 0, 0, 0, 0, 0, 0]
+
+@inline(always)
+@overflow(wrap)
+priv fn map16(v: simd<u8, 16>, sam: bool) -> simd<u8, 16> {
+    let base = (v & std.simd.u8x16.splat(223)) - std.simd.u8x16.splat('A')
+    let lo = std.simd.u8x16.swizzle(std.simd.u8x16.from_array(A_TO_P), base)
+    let hi = std.simd.u8x16.swizzle(std.simd.u8x16.from_array(Q_TO_Z), base - std.simd.u8x16.splat(16))
+    let codes = lo | hi
+    if sam {
+        let letter = (base < 26) | (v == 46)
+        codes = std.simd.u8x16.select((codes == 0) & letter, std.simd.u8x16.splat(15), codes)
+    }
+    std.simd.u8x16.select((codes == 0) & (v != 61), std.simd.u8x16.splat(255), codes)
+}
+
+priv const EVEN_A: [u8; 16] = [0, 2, 4, 6, 8, 10, 12, 14, 16, 16, 16, 16, 16, 16, 16, 16]
+priv const ODD_A: [u8; 16] = [1, 3, 5, 7, 9, 11, 13, 15, 16, 16, 16, 16, 16, 16, 16, 16]
+priv const EVEN_B: [u8; 16] = [16, 16, 16, 16, 16, 16, 16, 16, 0, 2, 4, 6, 8, 10, 12, 14]
+priv const ODD_B: [u8; 16] = [16, 16, 16, 16, 16, 16, 16, 16, 1, 3, 5, 7, 9, 11, 13, 15]
+
+priv fn pack_symbols(src: [u8], sam: bool, mut dst: [u8]) fails { Error } {
+    let i: u64 = 0
+    let invalid = std.simd.u8x16.splat(0)
+    while src.len() - i >= 32 {
+        let a = map16(std.simd.u8x16.load(src, i), sam)
+        let b = map16(std.simd.u8x16.load(src, i + 16), sam)
+        invalid |= a | b
+        let hi = std.simd.u8x16.swizzle(a, std.simd.u8x16.from_array(EVEN_A)) |
+            std.simd.u8x16.swizzle(b, std.simd.u8x16.from_array(EVEN_B))
+        let lo = std.simd.u8x16.swizzle(a, std.simd.u8x16.from_array(ODD_A)) |
+            std.simd.u8x16.swizzle(b, std.simd.u8x16.from_array(ODD_B))
+        std.simd.u8x16.store((hi << std.simd.u8x16.splat(4)) | lo, mut dst, i / 2)
+        i += 32
+    }
+    if (invalid > 15).bitmask() != 0 { fail Error.Record }
+    while i < src.len() {
+        let hi = symbol(src[i], sam)
+        let lo = if i + 1 < src.len() { symbol(src[i + 1], sam) } else { 0u8 }
+        if (hi | lo) > 15 { fail Error.Record }
+        dst[i / 2] = (hi << 4) | lo
+        i += 2
+    }
+}
+
+priv const ZIP_HI0: [u8; 16] = [0, 16, 1, 16, 2, 16, 3, 16, 4, 16, 5, 16, 6, 16, 7, 16]
+priv const ZIP_LO0: [u8; 16] = [16, 0, 16, 1, 16, 2, 16, 3, 16, 4, 16, 5, 16, 6, 16, 7]
+priv const ZIP_HI1: [u8; 16] = [8, 16, 9, 16, 10, 16, 11, 16, 12, 16, 13, 16, 14, 16, 15, 16]
+priv const ZIP_LO1: [u8; 16] = [16, 8, 16, 9, 16, 10, 16, 11, 16, 12, 16, 13, 16, 14, 16, 15]
+
+/// Decode the entire packed read into a caller-provided slice of exactly
+/// seq_len bytes. Output is in BAM storage order, including ambiguity codes.
+pub fn Record.decode_bases(r: Record, mut dst: [u8]) {
+    assert dst.len() == r.seq_len.to_u64()
+    let src = r.packed()
+    let symbols = b"=ACMGRSVTWYHKDBN"
+    let table = std.simd.u8x16.from_array(symbols)
+    let i: u64 = 0
+    while dst.len() - i >= 32 {
+        let v = std.simd.u8x16.load(src, i / 2)
+        let hi = std.simd.u8x16.swizzle(table, v >> std.simd.u8x16.splat(4))
+        let lo = std.simd.u8x16.swizzle(table, v & std.simd.u8x16.splat(15))
+        let a = std.simd.u8x16.swizzle(hi, std.simd.u8x16.from_array(ZIP_HI0)) |
+            std.simd.u8x16.swizzle(lo, std.simd.u8x16.from_array(ZIP_LO0))
+        let b = std.simd.u8x16.swizzle(hi, std.simd.u8x16.from_array(ZIP_HI1)) |
+            std.simd.u8x16.swizzle(lo, std.simd.u8x16.from_array(ZIP_LO1))
+        std.simd.u8x16.store(a, mut dst, i)
+        std.simd.u8x16.store(b, mut dst, i + 16)
+        i += 32
+    }
+    while i + 1 < dst.len() {
+        let x = src[i / 2]
+        dst[i] = symbols[(x >> 4).to_u64()]
+        dst[i + 1] = symbols[(x & 15).to_u64()]
+        i += 2
+    }
+    if i < dst.len() { dst[i] = symbols[(src[i / 2] >> 4).to_u64()] }
+}
+
+// Validate Phred+33 while translating in either direction. Wrapping
+// subtraction maps bytes below '!' to values greater than 93.
+@overflow(wrap)
+priv fn qualities(src: [u8], sam_input: bool, mut out: Vec<u8>) fails { Error } {
+    let at = out.len()
+    out.resize_u8(at + src.len(), 0)
+    let dst = out.slice_mut(at, at + src.len())
+    let i: u64 = 0
+    let bias = std.simd.u8x32.splat(33)
+    while src.len() - i >= 32 {
+        let v = std.simd.u8x32.load(src, i)
+        let raw = if sam_input { v - bias } else { v }
+        if (raw > 93).bitmask() != 0 { fail Error.Record }
+        std.simd.u8x32.store(if sam_input { raw } else { raw + bias }, mut dst, i)
+        i += 32
+    }
+    while i < src.len() {
+        let raw = if sam_input { src[i] - 33 } else { src[i] }
+        if raw > 93 { fail Error.Record }
+        dst[i] = if sam_input { raw } else { raw + 33 }
+        i += 1
+    }
+}

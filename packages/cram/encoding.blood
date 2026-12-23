@@ -1,0 +1,238 @@
+namespace cram
+
+// Series indices follow the two-byte keys in the compression header.
+// Each series maps to a flattened descriptor, with descriptor 0 for NULL.
+priv const SERIES_KEYS: str = "BFCFRIRLAPRGRNMFNSNPTSNFTLFNFCFPDLMQBAQSBSINSCRSPDHCBBQQ"
+priv const BF: u64 = 0
+priv const CF: u64 = 1
+priv const RI: u64 = 2
+priv const RL: u64 = 3
+priv const AP: u64 = 4
+priv const RG: u64 = 5
+priv const RN: u64 = 6
+priv const MF: u64 = 7
+priv const NS: u64 = 8
+priv const NP: u64 = 9
+priv const TS: u64 = 10
+priv const NF: u64 = 11
+priv const TL: u64 = 12
+priv const FN: u64 = 13
+priv const FC: u64 = 14
+priv const FP: u64 = 15
+priv const DL: u64 = 16
+priv const MQ: u64 = 17
+priv const BA: u64 = 18
+priv const QS: u64 = 19
+priv const BS: u64 = 20
+priv const IN: u64 = 21
+priv const SC: u64 = 22
+priv const RS: u64 = 23
+priv const PD: u64 = 24
+priv const HC: u64 = 25
+priv const BB: u64 = 26
+priv const QQ: u64 = 27
+
+@derive(Copy, Eq, Ord)
+priv struct Symbol {
+    priv width: u32 = 0
+    priv value: i32
+    priv code: u32 = 0
+}
+
+@derive(Copy)
+priv struct Encoding {
+    priv kind: i32 = 0
+    priv id: i32 = 0
+    priv slot: u64 = NONE
+    priv offset: i32 = 0
+    priv width: u64 = 0
+    priv length: u64 = 0
+    priv value: u64 = 0
+    priv stop: u8 = 0
+    priv first: u64 = 0
+    priv count: u64 = 0
+}
+
+@derive(Copy)
+priv struct Tag { priv code: u32, priv index: u64 = 0 }
+
+priv struct Map {
+    priv fields: Fields
+    priv omit: Vec<i32>
+    priv names: bool = true
+    priv delta: bool = true
+    priv reference: bool = true
+    priv substitutions: [u8; 20] = ['N'; 20]
+    priv series: [u64; 28] = [0; 28]
+    priv descriptors: Vec<Encoding>
+    priv symbols: Vec<Symbol>
+    priv tags: Vec<Tag>
+    priv ends: Vec<u64>
+}
+
+priv fn empty_map(fields: Fields) -> Map {
+    Map { fields, omit: [], descriptors: [Encoding {}], symbols: [], tags: [], ends: [0] }
+}
+
+priv fn lengths(mut m: Map, mut c: Input, mut enc: Encoding) fails { Error } {
+    let n = size(mut c)?
+    if n == 0 || n > c.data.len() - c.at { fail Error.Invalid }
+    if n > 1048576 || m.symbols.len() + n > MAX_DATA / 16 { fail Error.Limit }
+    let first = m.symbols.len()
+    enc.first = first
+    enc.count = n
+    m.symbols.reserve(n)
+    for i in 0..n { m.symbols.push(Symbol { value: itf8(mut c)? }) }
+    if size(mut c)? != n { fail Error.Invalid }
+    for i in first..first + n {
+        let bits = size(mut c)?
+        if bits > 32 || (bits == 0 && n != 1) { fail Error.Invalid }
+        m.symbols[i].width = bits.to_u32()
+    }
+    if n == 1 { return }
+    let symbols = m.symbols.slice_mut(first, first + n)
+    std.slice.sort_unstable(mut symbols)
+    let code: u64 = 0
+    let previous: u64 = 0
+    for i in 0..n {
+        let width = symbols[i].width.to_u64()
+        code <<= width - previous
+        if code >= (1u64 << width) { fail Error.Invalid }
+        symbols[i].code = code.to_u32()
+        code += 1
+        previous = width
+    }
+}
+
+// A byte-array length encoding contains exactly two scalar encodings.
+// Limiting recursion to these children rejects nested array descriptors.
+priv fn descriptor(mut m: Map, mut c: Input, array: bool) -> u64 fails { Error } {
+    let kind = itf8(mut c)?
+    let n = size(mut c)?
+    let at = take(mut c, n)?
+    let p = Input { data: c.data[at..at + n] }
+    let e = Encoding { kind }
+    match kind {
+        0 => ()
+        1 => e.id = itf8(mut p)?
+        3 => {
+            if array { fail Error.Invalid }
+            lengths(mut m, mut p, mut e)?
+        }
+        4 => {
+            if !array { fail Error.Invalid }
+            e.length = descriptor(mut m, mut p, false)?
+            e.value = descriptor(mut m, mut p, false)?
+        }
+        5 => {
+            if !array { fail Error.Invalid }
+            e.stop = byte(mut p)?
+            e.id = itf8(mut p)?
+        }
+        6 | 7 => {
+            if array { fail Error.Invalid }
+            e.offset = itf8(mut p)?
+            e.width = size(mut p)?
+            if e.width > 32 { fail Error.Invalid }
+        }
+        9 => e.offset = itf8(mut p)?
+        _ => fail Error.Unsupported
+    }
+    if m.descriptors.len() >= 65536 { fail Error.Limit }
+    let slot = m.descriptors.len()
+    m.descriptors.push(e)
+    slot
+}
+
+priv fn preservation(mut m: Map, data: [u8]) fails { Error } {
+    let p = Input { data }
+    let n = size(mut p)?
+    if n > data.len() { fail Error.Invalid }
+    for i in 0..n {
+        let at = take(mut p, 2)?
+        let key = data[at..at + 2]
+        if bstr.equal(key, b"RN") { m.names = byte(mut p)? != 0 }
+        else if bstr.equal(key, b"AP") { m.delta = byte(mut p)? != 0 }
+        else if bstr.equal(key, b"RR") { m.reference = byte(mut p)? != 0 }
+        else if bstr.equal(key, b"SM") {
+            let alternatives = b"CGTNAGTNACTNACGNACGT"
+            for row in 0..5 {
+                let order = byte(mut p)?.to_u64()
+                for column in 0..4 {
+                    let slot = (order >> (6 - column * 2)) & 3
+                    m.substitutions[4 * row + slot] = alternatives[4 * row + column]
+                }
+            }
+        } else if bstr.equal(key, b"TD") {
+            let count = size(mut p)?
+            if count > MAX_RECORD { fail Error.Limit }
+            let begin = take(mut p, count)?
+            let tags = Input { data: data[begin..begin + count] }
+            while tags.at < count {
+                let a = byte(mut tags)?
+                if a == 0 { m.ends.push(m.tags.len()); continue }
+                let b = byte(mut tags)?
+                let ty = byte(mut tags)?
+                m.tags.push(Tag { code: (a.to_u32() << 16) | (b.to_u32() << 8) | ty.to_u32() })
+            }
+            if m.tags.len() > m.ends[m.ends.len() - 1] { m.ends.push(m.tags.len()) }
+        } else { fail Error.Unsupported }
+    }
+}
+
+priv fn parse_map(data: [u8], fields: Fields) -> Map fails { Error } {
+    let c = Input { data }
+    let m = empty_map(fields)
+    let n = size(mut c)?
+    let at = take(mut c, n)?
+    preservation(mut m, data[at..at + n])?
+    let length = size(mut c)?
+    let begin = take(mut c, length)?
+    let ds = Input { data: data[begin..begin + length] }
+    let num = size(mut ds)?
+    if num > 65535 { fail Error.Limit }
+    let keys: [u8] = SERIES_KEYS
+    for i in 0..num {
+        let a = byte(mut ds)?
+        let b = byte(mut ds)?
+        let found = for j in 0..28 {
+            if a == keys[2 * j] && b == keys[2 * j + 1] {
+                let array = j == RN || j == IN || j == SC || j == BB || j == QQ
+                m.series[j] = descriptor(mut m, mut ds, array)?
+                break true
+            }
+        } else { false }
+        if !found { fail Error.Unsupported }
+    }
+    let bytes = size(mut c)?
+    let start = take(mut c, bytes)?
+    let ts = Input { data: data[start..start + bytes] }
+    let count = size(mut ts)?
+    if count > 65535 { fail Error.Limit }
+    let ids = std.Map.new<u32, u64>()
+    for i in 0..count {
+        let code = itf8(mut ts)?.to_u32()
+        let index = descriptor(mut m, mut ts, true)?
+        let _ = ids.put(code, index)
+    }
+    for i in 0..m.tags.len() {
+        let .Some(index) = ids.lookup(m.tags[i].code) else { fail Error.Invalid }
+        m.tags[i].index = index
+    }
+    select_fields(mut m)
+    m
+}
+
+priv fn bind_streams(mut m: Map, b: Blocks) {
+    for i in 0..m.descriptors.len() {
+        let desc = m.descriptors[i]
+        if desc.kind != 1 && desc.kind != 5 { continue }
+        m.descriptors[i].slot = NONE
+        for j in 0..b.used {
+            if b.parts[j].kind == 4 && b.parts[j].id == desc.id {
+                m.descriptors[i].slot = j
+                break
+            }
+        }
+    }
+}

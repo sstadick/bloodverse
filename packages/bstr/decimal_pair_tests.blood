@@ -1,0 +1,99 @@
+namespace bstr
+
+priv fn check_fields(mut cur: DecimalCursor, mut got: std.bytes.Bytes, x: u64, sep: u8) {
+    let begin = got.len()
+    cur.adjacent(mut got, x, sep)
+    let seq = got.view_range(begin, got.len())
+    let left = "$x"
+    let y = x + 1
+    assert equal(seq[..left.len()], left)
+    assert seq[left.len()] == sep
+    assert equal(seq[left.len() + 1..], "$y")
+}
+
+test "adjacent decimal fields survive carries, discontinuities and buffer changes" {
+    let cur = DecimalCursor.new()
+    let a = std.bytes.Bytes.with_capacity(4)
+    let b = std.bytes.Bytes.new()
+    a.push_str("key=")
+    b.push_str("row\t")
+    let power: u64 = 1
+    for i in 0..20 {
+        check_fields(mut cur, mut a, power - 1, 0)
+        check_fields(mut cur, mut b, power, '\t')
+        check_fields(mut cur, mut a, power + 1, 255)
+        if i < 19 { power *= 10 }
+    }
+    check_fields(mut cur, mut a, std.u64.MAX - 1, 0)
+    assert equal(a.view_range(0, 4), "key=")
+    assert equal(b.view_range(0, 4), "row\t")
+    let rng = std.rand.seeded(8876)
+    for start in [999700u64, 1233990, 8998900, 9999500, 56789917, 99999490] {
+        for j in 0..1536 {
+            a.clear()
+            check_fields(mut cur, mut a, start + j, (j & 255).to_u8())
+        }
+    }
+    for _ in 0..1024 {
+        b.clear()
+        check_fields(mut cur, mut b, rng.below(100000000), '|')
+        check_fields(mut cur, mut b, rng.below(std.u64.MAX), 255)
+    }
+}
+
+priv fn check_pair(mut out: std.bytes.Bytes, a: u64, sep: u8, b: u64) {
+    let pos = out.len()
+    push_pair(mut out, a, sep, b)
+    let data = out.view_range(pos, out.len())
+    let first = "$a"
+    assert equal(data[..first.len()], first)
+    assert data[first.len()] == sep
+    assert equal(data[first.len() + 1..], "$b")
+}
+
+test "arbitrary decimal pairs match independent formatting" {
+    let out = std.bytes.Bytes.new()
+    let r = std.rand.seeded(12345678)
+    for i in 0..4096 {
+        let group = r.below(1000000) * 100
+        let a = group + r.below(100)
+        let b = group + r.below(100)
+        out.clear()
+        check_pair(mut out, a, '\t', b)
+        check_pair(mut out, b, '|', a)
+        check_pair(mut out, a, 0, b + 100)
+        check_pair(mut out, r.below(std.u64.MAX), 255, r.below(std.u64.MAX))
+    }
+    check_pair(mut out, std.u64.MAX, 0, std.u64.MAX)
+    check_pair(mut out, 0, 0, 0)
+}
+
+test "consecutive and unrelated ranges share the decimal cursor" {
+    let cur = DecimalCursor.new()
+    let out = std.bytes.Bytes.new()
+    let check = std.bytes.Bytes.new()
+    let rand = std.rand.seeded(990024)
+    for origin in [0u64, 999978, 9999979, 99999978, 100000022, 990000003, 999999980,
+        4294967289, std.u64.MAX - 50000] {
+        let next = origin
+        for j in 0..1024 {
+            let start = if j % 7 == 0 { origin + rand.below(200) } else { next }
+            let end = if j % 11 == 0 { origin } else { start + rand.below(21) }
+            let sep = (j & 255).to_u8()
+            next = end
+            out.clear()
+            check.clear()
+            out.push_str("key=")
+            check.push_str("key=")
+            cur.pair(mut out, start, sep, end)
+            check.push_u64(start)
+            check.push_byte(sep)
+            check.push_u64(end)
+            assert equal(out, check)
+            if j % 9 == 0 { check_fields(mut cur, mut out, end, sep); next += 1 }
+        }
+    }
+    out.clear()
+    cur.pair(mut out, std.u64.MAX, '|', std.u64.MAX)
+    assert equal(out, "18446744073709551615|18446744073709551615")
+}

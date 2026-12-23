@@ -1,0 +1,75 @@
+namespace intervals
+
+/// A half-open span on one numeric axis. Use tag as a row ID or payload.
+/// Natural order is sequence, begin, end and tag.
+@derive(Copy, Eq, Ord)
+pub struct Interval {
+    pub sequence: u32
+    pub begin: u32
+    pub end: u32
+    pub tag: u32 = 0
+}
+
+/// Whether a and b share a position. Empty or touching intervals do not.
+@inline
+pub fn overlap(a: Interval, b: Interval) -> bool {
+    a.sequence == b.sequence && std.num.max(a.begin, b.begin) < std.num.min(a.end, b.end)
+}
+
+@inline
+priv fn key(sequence: u32, coordinate: u32) -> u64 {
+    (sequence.to_u64() << 32) | coordinate.to_u64()
+}
+
+/// Sort lexicographically, preserving duplicates. Large inputs use
+/// one packed coordinate key and break ties within equal starts.
+pub fn sort(mut values: [Interval]) {
+    if values.len() < 2 { return }
+    let previous = key(values[0].sequence, values[0].begin)
+    let i: u64 = 1
+    while i < values.len() {
+        let x = values[i]
+        let k = key(x.sequence, x.begin)
+        if k < previous { break }
+        if k == previous && key(values[i - 1].end, values[i - 1].tag) > key(x.end, x.tag) { break }
+        previous = k
+        i += 1
+    }
+    if i == values.len() { return }
+    if values.len() < 128 {
+        std.slice.sort_unstable(mut values)
+        return
+    }
+    std.slice.sort_by_key(mut values, { x => key(x.sequence, x.begin) })
+    let j: u64 = 0
+    while j < values.len() {
+        let base = j
+        let x = values[j]
+        j += 1
+        while j < values.len() && values[j].sequence == x.sequence && values[j].begin == x.begin { j += 1 }
+        if j - base > 1 {
+            if j - base <= 32 { std.slice.sort_unstable(mut values[base..j]) }
+            else { std.slice.sort_by_key(mut values[base..j], { y => key(y.end, y.tag) }) }
+        }
+    }
+}
+
+/// Sort in place and union touching or overlapping spans on each axis.
+/// Discards empty spans. Each union keeps the first contributing tag.
+pub fn coalesce(mut values: Vec<Interval>) {
+    let n = values.len()
+    let data = values.slice_mut(0, n)
+    sort(mut data)
+    let kept: u64 = 0
+    for i in 0..n {
+        let x = data[i]
+        if x.begin >= x.end { continue }
+        if kept != 0 && data[kept - 1].sequence == x.sequence && data[kept - 1].end >= x.begin {
+            data[kept - 1].end = std.num.max(data[kept - 1].end, x.end)
+        } else {
+            data[kept] = x
+            kept += 1
+        }
+    }
+    values.truncate(kept)
+}

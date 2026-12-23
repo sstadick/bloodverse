@@ -1,0 +1,37 @@
+namespace bam_example
+
+priv fn build(path: str, csi: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
+    fails { seqair.Error, std.sys.IoError, bgzf.Error, deflate.Error } {
+    let dest = if csi { "$path.csi" } else { "$path.bai" }
+    let permissions = io.sidecar_mode(path, dest)?
+    let reader = seqair.Reader.open(path)?
+    defer reader.close_quiet()
+    let data: Vec<u8> = []
+    reader.build_index(csi, mut data)?
+    let stage = io.Writer.atomic(dest, permissions)?
+    if csi {
+        let out = bgzf.Writer.new(move stage, 2)?
+        out.write(data) catch { e => { out.abort(); fail e } }
+        out.close()?
+    } else {
+        stage.write(data) catch { e => { stage.abort(); fail e } }
+        stage.close()?
+    }
+}
+
+priv fn write_index(path: str, csi: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let message = try { build(path, csi)?; return 0 } catch {
+        std.sys.IoError { kind, path: file } => "$file: $kind"
+        seqair.Error.Unsorted => "unsorted records"
+        seqair.Error.InvalidRegion => "coordinates too large for BAI, use --csi"
+        seqair.Error.Index | seqair.Error.MissingIndex |
+            seqair.Error.Record | seqair.Error.Auxiliary | seqair.Error.Header |
+            seqair.Error.Truncated | seqair.Error.Cigar => "invalid or truncated BAM"
+        bgzf.Error.Header | bgzf.Error.Size | bgzf.Error.Truncated | bgzf.Error.Corrupt |
+            bgzf.Error.Checksum | bgzf.Error.InvalidOffset | deflate.Error.InvalidLevel |
+            deflate.Error.Malformed | deflate.Error.Truncated | deflate.Error.OutputTooLarge |
+            deflate.Error.ChecksumMismatch | deflate.Error.Trailing => "BGZF stream error"
+    }
+    std.sys.Stdio.eprintln(message)
+    1
+}

@@ -1,0 +1,82 @@
+namespace seqair
+
+priv fn test_header() -> Vec<u8> {
+    let data: Vec<u8> = b"BAM\x01"
+    data.push_u32_le(4)
+    data.push_bytes(b"abc\n")
+    data.push_u32_le(1)
+    data.push_u32_le(5)
+    data.push_bytes(b"chr1\x00")
+    data.push_u32_le(100000)
+    data
+}
+
+priv fn long_record() -> Vec<u8> {
+    let buf = Vec.filled<u8>(32, 0)
+    buf[8] = 2
+    buf[12] = 2
+    buf.put_u32_le(16, 65536)
+    buf.push_bytes(b"q\x00")
+    buf.push_u32_le((65536 << 4) | 4)
+    buf.push_u32_le((65536 << 4) | 3)
+    for i in 0..32768 { buf.push(0x12) }
+    for i in 0..65536 { buf.push(255) }
+    buf.push_bytes("CGBI")
+    buf.push_u32_le(65536)
+    for i in 0..65536 { buf.push_u32_le(16) }
+    buf
+}
+
+test "BAM header, virtual positions, adjacent records and multi-block CG" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("test.bam")?
+        let w = bgzf.Writer.create(path, 2)?
+        let first = test_header()
+        let rec = sample()
+        first.push_u32_le(rec.len().to_u32())
+        first.push_bytes(rec)
+        let long = long_record()
+        let size: Vec<u8> = []
+        size.push_u32_le(long.len().to_u32())
+        let second_at: u64 = 0
+        try {
+            w.write(first)?
+            second_at = w.tell()?
+            w.write(size.view_of()[..1])?
+            w.flush()?
+            w.write(size.view_of()[1..])?
+            w.write(long)?
+            w.write(first.view_of()[first.len() - rec.len() - 4..])?
+        } catch { e => { w.abort(); fail e } }
+        w.close()?
+        let r = Reader.open(path)?
+        defer r.close_quiet()
+        assert r.header().len() == 1 && r.header().length(0) == 100000
+        assert r.header().reference_id("chr1") is .Some(0)
+        assert r.header().reference_id("chr2").is_none()
+        assert bstr.equal(r.header().name(0), "chr1") && bstr.equal(r.header().text(), "abc\n")
+        let first_at = r.tell()
+        let another = Records.reopen(path, r.header())?
+        defer another.close_quiet()
+        assert another.tell() == first_at
+        if another.next()? is .Some(x) { assert x.pos == 17 } else { assert false }
+        assert another.tell() == second_at && r.tell() == first_at
+        if r.next()? is .Some(x) { assert x.pos == 17 } else { assert false }
+        assert r.tell() == second_at
+        if r.next()? is .Some(x) {
+            assert x.end == 65536 && x.cigar_len == 65536
+            assert x.cigar(65535) == 16 && x.base(65535) == 'C'
+        } else { assert false }
+        let last_at = r.tell()
+        if r.next()? is .Some(x) { assert bstr.equal(x.name(), "r1") } else { assert false }
+        assert r.next()?.is_none() && r.next()?.is_none()
+        r.seek(last_at)?
+        if r.next()? is .Some(x) { assert x.end == 22 } else { assert false }
+        r.seek(first_at)?
+        if r.next()? is .Some(x) { assert x.pos == 17 } else { assert false }
+        r.seek(second_at)?
+        if r.next()? is .Some(x) { assert x.cigar_len == 65536 } else { assert false }
+    }
+}

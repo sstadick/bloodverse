@@ -1,0 +1,96 @@
+namespace faidx
+
+/// Index errors, unknown references, invalid half-open ranges, requests
+/// for absent qualities, or a file inconsistent with the index.
+@derive(Copy, Eq)
+pub enum Error { Index, Unknown, Bounds, NoQuality, Data }
+
+/// One .fai row. Offsets and line_width count uncompressed file bytes.
+@derive(Copy)
+pub struct Entry {
+    pub length: u64
+    pub offset: u64
+    pub line_bases: u64
+    pub line_width: u64
+    pub quality: Option<u64>
+}
+
+/// FASTA or FASTQ index, retaining reference names in file order.
+pub struct Index {
+    priv entries: Vec<Entry>
+    priv names: Vec<str>
+    priv ids: std.Map<str, u64>
+}
+
+/// Number of named sequences.
+pub fn Index.len(index: Index) -> u64 { index.entries.len() }
+
+/// Exact lookup by name without constructing a string.
+pub fn Index.reference_id(index: Index, name: [u8]) -> Option<u64> { index.ids.lookup_bytes(name) }
+
+/// Borrow a sequence name by zero-based ID. Requires id < len().
+pub fn Index.name(index: Index, id: u64) -> [u8] { index.names[id] }
+
+/// Look up the layout of a sequence by zero-based ID. Requires id < len().
+pub fn Index.entry(index: Index, id: u64) -> Entry { index.entries[id] }
+
+priv fn number(s: [u8]) -> u64 fails { Error } {
+    if s.len() == 0 || s[0] == '+' { fail Error.Index }
+    bstr.parse_u64(s) catch { _ => fail Error.Index }
+}
+
+priv fn field(mut fields: bstr.Split) -> u64 fails { Error } {
+    let .Some(s) = fields.next() else { fail Error.Index }
+    number(s)?
+}
+
+// Validate the address of the final byte up front. A fetch in bounds
+// can then compute the row and column without further overflow checks.
+priv fn check_offset(e: Entry, base: u64) fails { Error } {
+    if base > std.sys.MAX_FILE_LEN { fail Error.Index }
+    if e.length == 0 { return }
+    let space = std.sys.MAX_FILE_LEN - base
+    let last = e.length - 1
+    let col = last % e.line_bases
+    if col >= space || last / e.line_bases > (space - 1 - col) / e.line_width { fail Error.Index }
+}
+
+/// Parse five-column FASTA or six-column FASTQ .fai text. Reject
+/// duplicate names, malformed numbers, impossible widths and overflow.
+pub fn parse(data: [u8]) -> Index fails { Error } {
+    let index = Index { entries: [], names: [], ids: std.Map.new<str, u64>() }
+    let lines = bstr.lines(data)
+    while lines.next() is .Some(line) {
+        let fields = bstr.split_str(line, "\t")
+        let .Some(raw) = fields.next() else { fail Error.Index }
+        if raw.len() == 0 { fail Error.Index }
+        for b in raw { if b <= 32 || b == 127 { fail Error.Index } }
+        let name = std.text.from_utf8_slice(raw) catch { _ => fail Error.Index }
+        if index.ids.contains_str(name) { fail Error.Index }
+        let length = field(mut fields)?
+        let offset = field(mut fields)?
+        let line_bases = field(mut fields)?
+        let line_width = field(mut fields)?
+        let quality: Option<u64> = match fields.next() {
+            .Some(s) => .Some(number(s)?)
+            .None => .None
+        }
+        if !fields.next().is_none() || (length != 0 && line_bases == 0) ||
+            line_width < line_bases || line_width - line_bases > 2 ||
+            (length > line_bases && line_width == line_bases) {
+            fail Error.Index
+        }
+        let e = Entry { length, offset, line_bases, line_width, quality }
+        check_offset(e, offset)?
+        if quality is .Some(at) { check_offset(e, at)? }
+        let _ = index.ids.put(name.clone(), index.len())
+        index.names.push(move name)
+        index.entries.push(e)
+    }
+    index
+}
+
+/// Read an uncompressed .fai file at the given path.
+pub fn Index.open(path: str) -> Index needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    parse(std.sys.Fs.read(path)?)?
+}

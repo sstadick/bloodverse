@@ -1,0 +1,188 @@
+namespace io
+
+/// Default refill size and output batch size, in bytes.
+pub const BUFFER_SIZE: u64 = 65536
+
+priv linear enum Input {
+    File(std.os.Fd)
+    Stdin
+}
+
+/// A blocking reader. All reads share one position. Views expire on the
+/// next mutating operation. Close the reader even if a read fails.
+pub linear struct Reader {
+    priv input: Input
+    priv data: std.bytes.Bytes
+    priv capacity: u64
+    priv base: u64 = 0
+    priv start: u64 = 0
+    priv positioned: bool = false
+    priv eof: bool = false
+}
+
+/// Open a file with a 64 KiB read buffer.
+pub fn Reader.open(path: str) -> Reader needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    Reader.from_file(move fd, BUFFER_SIZE)
+}
+
+/// Take ownership of a descriptor. A zero refill size selects the default.
+pub fn Reader.from_file(move fd: std.os.Fd, capacity: u64) -> Reader {
+    let size = if capacity == 0 { BUFFER_SIZE } else { capacity }
+    Reader { input: .File(fd), data: std.bytes.Bytes.with_capacity(size), capacity: size }
+}
+
+/// Buffer standard input without taking ownership of the system stream.
+pub fn Reader.stdin() -> Reader {
+    Reader { input: .Stdin, data: std.bytes.Bytes.with_capacity(BUFFER_SIZE), capacity: BUFFER_SIZE }
+}
+
+/// Release the reader and close its file, leaving stdin open.
+pub fn Reader.close(move r: Reader) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let Reader { input, data: _, capacity: _, base: _, start: _, positioned: _, eof: _ } = move r
+    match move input {
+        .File(fd) => std.sys.Fs.close(move fd)?
+        .Stdin => ()
+    }
+}
+
+/// Clean up after an error or in a defer, ignoring secondary close errors.
+pub fn Reader.close_quiet(move r: Reader) needs { std.sys.Fs } {
+    let Reader { input, data: _, capacity: _, base: _, start: _, positioned: _, eof: _ } = move r
+    match move input {
+        .File(fd) => std.sys.Fs.close_quiet(move fd)
+        .Stdin => ()
+    }
+}
+
+priv fn refill(mut r: Reader) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if r.eof { return }
+    // Amortize sliding lookahead even on descriptors that return one byte.
+    if r.start > 0 && r.start >= r.data.len() - r.start {
+        r.base += r.start
+        r.data.consume(r.start)
+        r.start = 0
+    }
+    let n = match r.input {
+        .File(fd) => if r.positioned {
+            let at = r.base + r.data.len()
+            let want = std.num.min(r.capacity, std.sys.MAX_FILE_LEN - at)
+            std.sys.Fs.read_at(fd, at, want, mut r.data)?
+        } else { std.sys.Fs.read_some_max(fd, mut r.data, r.capacity)? }
+        .Stdin => std.sys.Stdio.read_in(mut r.data)?
+    }
+    r.eof = n == 0
+}
+
+/// Offset of the next unread byte. Counts from the original stream start
+/// until the first seek, after which this is an absolute file offset.
+@inline
+pub fn Reader.position(r: Reader) -> u64 { r.base + r.start }
+
+/// Move to an absolute offset in a regular file. The next refill uses
+/// positional reads, leaving the descriptor's seek pointer untouched.
+pub fn Reader.seek(mut r: Reader, at: u64) fails { std.sys.IoError } {
+    if r.input is .Stdin || at > std.sys.MAX_FILE_LEN { fail std.sys.io(.Invalid, "") }
+    if r.positioned && at >= r.base && at - r.base <= r.data.len() {
+        r.start = at - r.base
+    } else {
+        r.data.clear()
+        r.start = 0
+        r.base = at
+    }
+    r.positioned = true
+    r.eof = false
+}
+
+/// Append up to count bytes at an absolute file offset without changing
+/// the cursor or its buffer. Rejects stdin. Returns the number appended.
+pub fn Reader.read_at(r: Reader, at: u64, count: u64, mut out: std.bytes.Bytes) -> u64
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    match r.input {
+        .File(fd) => std.sys.Fs.read_at(fd, at, count, mut out)?
+        .Stdin => fail std.sys.io(.Invalid, "")
+    }
+}
+
+/// Size of the underlying file in bytes. Rejects stdin.
+pub fn Reader.size(r: Reader) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    match r.input {
+        .File(fd) => std.sys.Fs.size(fd)?
+        .Stdin => fail std.sys.io(.Invalid, "")
+    }
+}
+
+/// Current unread bytes without performing I/O.
+@inline
+pub fn Reader.buffer(r: Reader) -> [u8] { r.data.view_range(r.start, r.data.len()) }
+
+/// Borrow a nonempty chunk, or an empty slice at EOF. Advance with consume.
+pub fn Reader.fill_buf(mut r: Reader) -> [u8] needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if r.start == r.data.len() { refill(mut r)? }
+    r.buffer()
+}
+
+/// Discard n bytes from the beginning of the current buffer.
+pub fn Reader.consume(mut r: Reader, n: u64) {
+    assert n <= r.data.len() - r.start
+    r.start += n
+}
+
+/// Read through the next delimiter, retaining it when present. None at
+/// EOF. A record can span any number of refills without rescanning its prefix.
+pub fn Reader.read_until(mut r: Reader, delimiter: u8) -> Option<[u8]>
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let checked: u64 = 0
+    loop {
+        let start = r.start
+        let end = r.data.len()
+        let at = bstr.find_byte(r.data.view_range(start + checked, end), delimiter)
+        if at >= 0 {
+            r.start = start + checked + at.to_u64() + 1
+            return .Some(r.data.view_range(start, r.start))
+        }
+        if r.eof {
+            if start == end { return .None }
+            r.start = end
+            return .Some(r.data.view_range(start, end))
+        }
+        checked = end - start
+        refill(mut r)?
+    }
+}
+
+/// Borrow the next line without LF or CRLF. A lone CR is part of the data.
+pub fn Reader.read_line(mut r: Reader) -> Option<[u8]>
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let .Some(raw) = r.read_until('\n')? else { return .None }
+    let end = raw.len()
+    if end > 0 && raw[end - 1] == '\n' {
+        end -= 1
+        if end > 0 && raw[end - 1] == '\r' { end -= 1 }
+    }
+    .Some(raw[..end])
+}
+
+/// Append up to count bytes. A short successful read indicates EOF.
+pub fn Reader.read_bytes(mut r: Reader, mut out: std.bytes.Bytes, count: u64) -> u64
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let got: u64 = 0
+    while got < count {
+        let chunk = r.fill_buf()?
+        if chunk.len() == 0 { break }
+        let take = std.num.min(chunk.len(), count - got)
+        out.push_bytes(chunk[..take])
+        r.consume(take)
+        got += take
+    }
+    got
+}
+
+/// Look ahead at up to count bytes without consuming them. Only EOF
+/// can make a successful peek shorter than requested.
+pub fn Reader.peek(mut r: Reader, count: u64) -> [u8]
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    while !r.eof && r.data.len() - r.start < count { refill(mut r)? }
+    let n = std.num.min(count, r.data.len() - r.start)
+    r.data.view_range(r.start, r.start + n)
+}

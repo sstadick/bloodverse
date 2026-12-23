@@ -1,0 +1,67 @@
+namespace cram
+
+// Links point forward in a slice. Close the chain once, calculate the
+// template span, then resolve flags and coordinates for every segment.
+priv fn chain(mut rows: Rows, first: u64) fails { Error } {
+    let head = rows.entries[first]
+    let left = head.pos
+    let right = row_end(head)
+    let nleft: u64 = 0
+    let nright: u64 = 0
+    let same = true
+    let id = first
+    loop {
+        let row = rows.entries[id]
+        if row.resolved { fail Error.Invalid }
+        if row.pos < left { left = row.pos; nleft = 1 } else if row.pos == left { nleft += 1 }
+        if row_end(row) > right { right = row_end(row); nright = 1 } else if row_end(row) == right { nright += 1 }
+        same = same && row.tid == head.tid
+        if row.link == std.u32.MAX { rows.entries[id].link = first.to_u32(); break }
+        if row.link.to_u64() <= id || row.link.to_u64() >= rows.entries.len() { fail Error.Invalid }
+        id = row.link.to_u64()
+    }
+    let span = right - left.to_i64()
+    let forward = head.pos == left && (row_end(head) < right || nleft <= 1 || (nright > 1 && (head.flags & 64) != 0))
+    let length = if !same { 0i64 } else if forward { span } else { -span }
+    id = first
+    loop {
+        let next = rows.entries[id].link.to_u64()
+        let mate = rows.entries[next]
+        let own = rows.entries[id]
+        own.mate_tid = mate.tid
+        own.mate_pos = mate.pos
+        own.flags |= 1
+        if (mate.flags & 4) != 0 { own.flags |= 8 }
+        if (mate.flags & 16) != 0 { own.flags |= 32 }
+        if !own.explicit {
+            let tlen = if id == first { length } else { -length }
+            own.tlen = if ((own.flags | mate.flags) & 4) != 0 || tlen < -2147483648 || tlen > 2147483647 {
+                0
+            } else { tlen.to_i32() }
+        }
+        own.resolved = true
+        rows.entries[id] = own
+        id = next
+        if id == first { break }
+    }
+}
+
+priv fn resolve(mut rows: Rows, prefix: [u8], counter: u64, lossy: bool) fails { Error } {
+    for i in 0..rows.entries.len() {
+        if rows.entries[i].link != std.u32.MAX && !rows.entries[i].resolved { chain(mut rows, i)? }
+        if !lossy || rows.entries[i].name_len != 0 { continue }
+        let next = rows.entries[i].link.to_u64()
+        if next != std.u32.MAX.to_u64() && rows.entries[next].name_len != 0 {
+            rows.entries[i].name = rows.entries[next].name
+            rows.entries[i].name_len = rows.entries[next].name_len
+        } else {
+            let at = rows.data.len()
+            rows.data.push_bytes(prefix[..std.num.min(233u64, prefix.len())])
+            rows.data.push(':')
+            rows.data.push_u64(counter + std.num.min(i, next) + 1)
+            if rows.data.len() > MAX_DATA { fail Error.Limit }
+            rows.entries[i].name = at.to_u32()
+            rows.entries[i].name_len = (rows.data.len() - at).to_u32()
+        }
+    }
+}

@@ -1,0 +1,156 @@
+// Optional browser checks for the generated, fully offline reference.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const {resolve} = require("node:path");
+const {pathToFileURL} = require("node:url");
+const {chromium} = require("playwright");
+
+const url = file => pathToFileURL(resolve("target/docs", file)).href;
+
+async function fits(page) {
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth + 1), page.url());
+}
+
+async function guide(page) {
+  await page.goto(url("index.html"));
+  await fits(page);
+  assert(await page.locator("#performance ~ table thead").isVisible());
+  assert.equal(await page.locator("#performance ~ table th").count(), 7);
+  if (await page.locator("#menu").isVisible()) await page.click("#menu");
+  await page.locator("nav").getByText("bstr", {exact: true}).click();
+  await page.waitForURL("**/packages/bstr/index.html");
+  await page.keyboard.press("/");
+  await page.keyboard.type("parse_u64");
+  assert.equal(await page.locator("#result-0 code").textContent(), "bstr.parse_u64");
+  await page.keyboard.press("Enter");
+  await page.waitForURL("**/api.html#bstr.parse_u64");
+  await fits(page);
+  await page.locator('[id="bstr.parse_u64"] .src').click();
+  await page.waitForURL("**/decimal.blood.html#L*");
+  await fits(page);
+}
+
+async function tables(page) {
+  await page.goto(url("bench/results/index.html"));
+  const suites = await page.locator("#bench-data").evaluate(n =>
+    JSON.parse(n.textContent).map(t => [t.key, t.rows.length]));
+  const rows = page.locator("#bench tbody tr");
+  for (const [key, n] of suites) {
+    await page.selectOption("#suite", key);
+    await page.waitForFunction(key => document.querySelector("#view-link").hash === "#" + key, key);
+    assert.equal(await rows.count(), n, key);
+    const targets = await page.locator("#samples a, #method a").evaluateAll(links => links.map(a => a.href));
+    assert(targets.length >= 2);
+    for (const file of targets) assert(fs.existsSync(new URL(file)), file);
+    const metrics = await page.locator("#metric option").evaluateAll(options => options.map(o => o.value));
+    if (metrics.length > 1) {
+      for (const metric of metrics) {
+        await page.selectOption("#metric", metric);
+        assert(!/NaN|Infinity|undefined/.test(await rows.first().innerText()), key + " " + metric);
+      }
+    }
+    await fits(page);
+  }
+
+  await page.goto(url("bench/results/index.html") + "#current?threads=32");
+  await page.waitForFunction(() => document.querySelector("#budget").value === "32");
+  assert.equal(await rows.count(), 7);
+  assert.equal(await page.inputValue("#against"), "Zig");
+  await page.click("#reset");
+  assert.equal(await rows.count(), 29);
+  assert.match(await page.innerText("#counts"), /Blood faster in 29 · 1 overlapping range/);
+  await page.check("#overlap");
+  assert.equal(await rows.count(), 1);
+  assert.match(await rows.first().innerText(), /base-depth\s+16 threads/);
+  assert.equal(await rows.first().locator("td small").count(), 2);
+  assert.equal(await page.locator("#view-link").evaluate(a => a.hash), "#current?overlap=1");
+  const exportTime = page.waitForEvent("download");
+  await page.click("#export");
+  const sample = fs.readFileSync(await (await exportTime).path(), "utf8").trim().split("\n");
+  assert.equal(sample.length, 2);
+  assert.match(sample[0], /"Blood min s","Blood max s","Zig min s","Zig max s","Time ranges overlap"/);
+  assert.match(sample[1], /"true"$/);
+  await page.check("#losses");
+  assert.equal(await rows.count(), 0);
+  await page.uncheck("#losses");
+  await page.selectOption("#metric", "rss");
+  assert(await page.locator("#overlap").isHidden());
+  assert.equal(await rows.count(), 29);
+  await fits(page);
+
+  await page.click("#method a");
+  await fits(page);
+  const report = page.locator("#elapsed-seconds + .report-table");
+  assert.equal(await report.locator("tbody tr").count(), 29);
+  const fixed = await report.evaluate(container => {
+    const headings = container.querySelectorAll("thead th");
+    const positions = () => Array.from(headings).slice(0, 2).map(th => {
+      const rect = th.getBoundingClientRect();
+      return [rect.left, rect.top, rect.width];
+    });
+    const before = positions();
+    container.scrollTo(container.scrollWidth, container.scrollHeight);
+    return {before, after: positions(), top: container.scrollTop};
+  });
+  assert(fixed.top > 0 && fixed.before[0][2] >= 105);
+  assert.deepEqual(fixed.after, fixed.before);
+  await page.goto(url("bench/results/index.html"));
+  await page.selectOption("#suite", "scaling");
+  await page.waitForFunction(() => document.querySelector("#view-link").hash === "#scaling");
+  await page.click("#method a");
+  await page.locator('.explore a[href$="#scaling"]').click();
+  await page.waitForURL("**/bench/results/index.html#scaling");
+  assert.equal(await page.inputValue("#suite"), "scaling");
+  const goose = page.locator("#scale-view").getByRole("button", {name: "Goose G3"});
+  await goose.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await goose.getAttribute("aria-pressed"), "true");
+  await page.selectOption("#against", "Goose G3");
+  await page.selectOption("#metric", "rss");
+  await page.fill("#workload", "base-depth -m");
+  const link = await page.locator("#view-link").evaluate(a => a.href);
+  await page.goto(url("index.html"));
+  await page.goto(link);
+  assert.equal(await rows.count(), 4);
+  assert.equal(await page.inputValue("#against"), "Goose G3");
+  assert.equal(await goose.getAttribute("aria-pressed"), "true");
+  assert.match(await page.innerText("#units"), /MiB/);
+  await page.selectOption("#budget", "32");
+  assert.equal(await rows.count(), 1);
+  const event = page.waitForEvent("download");
+  await page.click("#export");
+  const download = await event;
+  assert.equal(download.suggestedFilename(), "scaling-rss.csv");
+  const lines = fs.readFileSync(await download.path(), "utf8").trim().split("\n");
+  assert.equal(lines.length, 2);
+  assert.match(lines[1], /32 threads/);
+  await page.fill("#workload", "no matching data");
+  assert.equal(await rows.count(), 0);
+  assert(await page.locator("#export").isDisabled());
+  await page.click("#reset");
+  assert.equal(await page.inputValue("#budget"), "");
+  await fits(page);
+}
+
+async function main() {
+  const browser = await chromium.launch();
+  try {
+    for (const width of [1360, 320]) {
+      const page = await browser.newPage({viewport: {width, height: 850},
+        colorScheme: width === 320 ? "dark" : "light", offline: true});
+      page.setDefaultTimeout(5000);
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.message));
+      page.on("requestfailed", req => errors.push(req.url()));
+      await guide(page);
+      await tables(page);
+      assert.deepEqual(errors, []);
+      console.log("Offline documentation and benchmarks passed at", width, "px");
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch(err => { console.error(err); process.exitCode = 1; });

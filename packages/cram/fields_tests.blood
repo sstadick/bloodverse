@@ -1,0 +1,35 @@
+namespace cram
+
+test "sequence-only projection keeps names and bases, omitting only exclusive quality streams" {
+    let m = empty_map(.Sequence)
+    for id in [100i32, 101, 102, 103, 103, 104] {
+        m.descriptors.push(Encoding { kind: 1, id })
+    }
+    m.series[RN] = 1
+    m.series[BA] = 2
+    m.series[QS] = 3
+    m.series[QQ] = 4
+    m.series[BF] = 5
+    m.series[BS] = 6
+    select_fields(mut m)
+    assert m.series[QS] == 0 && omitted(m.omit, 102)
+    assert m.series[RN] == 1 && m.series[BA] == 2 && m.series[BS] == 6
+    assert m.series[QQ] == 4 && m.series[BF] == 5 && m.omit.len() == 1
+}
+
+test "sequence-only records preserve logical length and report missing qualities" {
+    let rows = empty_rows()
+    let x = scratch()
+    x.name.push_bytes("read")
+    x.bases.push_bytes("GCN")
+    x.cigar.push(48)
+    let p = Pending { row: Row { tid: 0, pos: 42, flags: 0 }, flags: 1, length: 3, group: -1 }
+    store(mut rows, p, x, 3, 19, .Sequence)?
+    let bytes: Vec<u8> = []
+    let r = packed(rows, 0, 1, mut bytes)?
+    assert r.seq_len == 3 && r.end == 45 && r.mapq == 19 && std.bytes.eq(r.name(), "read")
+    assert r.base(0) == 'G' && r.base(1) == 'C' && r.base(2) == 'N'
+    assert std.bytes.eq(r.qualities(), b"\xff\xff\xff")
+    let bad = try store(mut rows, p, x, 3, 19, .Bases)
+    assert bad is .Err(Error.Invalid)
+}

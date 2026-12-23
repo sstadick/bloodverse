@@ -1,0 +1,64 @@
+namespace perbase
+
+// Permit the last ordinary row to cross the flush threshold without
+// forcing the buffer to grow. Longer rows still work and leave the pool.
+priv const ROW_SLACK: u64 = 256
+
+// Every worker keeps its own cursors and scratch buffers across jobs.
+// Unused counters and stores stay empty.
+priv struct Depth {
+    priv cursor: alignments.Cursor
+    priv counts: coverage.Counter
+    priv blocks: Blocks
+    priv summary: pileup.Counter
+    priv batch: pileup.Batches
+    priv scratch: pileup.Scratch
+    priv groups: Groups
+    priv cache: Cache
+    priv name: std.bytes.Bytes
+    priv sequence: u32 = 4294967295
+    priv text: std.bytes.Bytes
+    priv started: bool
+}
+
+priv fn new_depth(o: Options, parallel_output: bool) -> Depth {
+    Depth {
+        cursor: alignments.Cursor.new(), counts: coverage.Counter.new(0), blocks: new_blocks(),
+        summary: pileup.Counter.new(o.max_depth, o.max_bytes),
+        batch: pileup.Batches.new(o.max_depth, o.max_bytes, 262144, needs_qualities(o)), scratch: pileup.Scratch.new(), groups: new_groups(),
+        cache: Cache { windows: [] }, name: std.bytes.Bytes.new(),
+        text: std.bytes.Bytes.with_capacity(o.batch_size + ROW_SLACK), started: parallel_output || o.bed_format
+    }
+}
+
+priv fn set_name(mut d: Depth, header: seqair.Header, job: intervals.Interval) {
+    if d.sequence != job.sequence {
+        d.name.clear()
+        tsv.push_field(mut d.name, header.name(job.sequence.to_u64()))
+        d.sequence = job.sequence
+    }
+}
+
+priv fn process_region(mut d: Depth, o: Options, header: seqair.Header, mut reader: alignments.Records, index: alignments.Index,
+    mut ref: Reference, job: intervals.Interval, write: (mut std.bytes.Bytes) -> () fails E)
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error, pileup.Error, Problem, E } {
+    set_name(mut d, header, job)
+    if o.command == .Only {
+        load_counts(o, header, job, mut reader, index, mut d.cursor, mut d.counts, mut d.blocks)?
+        format_counts(o, job, d.counts, d.name, mut d.text, mut d.started, write)?
+        return
+    }
+    stream_bases(mut d, o, header, mut reader, index, mut ref, job, write)?
+}
+
+priv fn serial(o: Options, header: seqair.Header, mut reader: alignments.Records, index: alignments.Index, mut jobs: Plan,
+    write: (mut std.bytes.Bytes) -> () fails E)
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error, pileup.Error, Problem, E } {
+    let ref = open_reference(o)?
+    defer close_reference(move ref)
+    let d = new_depth(o, false)
+    while next_job(mut jobs, header) is .Some(job) {
+        process_region(mut d, o, header, mut reader, index, mut ref, job, write)?
+    }
+    if d.text.len() != 0 { write(mut d.text)? }
+}

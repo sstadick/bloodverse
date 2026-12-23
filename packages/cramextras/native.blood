@@ -1,0 +1,16 @@
+namespace cramextras
+
+/// Native entry point for the optional system decoders.
+pub shareable extern service Native {
+    fn decode(method: u8, data: [u8], mut out: [u8]) -> i32 = "bloodverse_decode_legacy";
+}
+
+/// Use the system bzip2 and XZ libraries if present.
+pub layer System: cramcodecs.External needs { Native } {
+    fn expand(method: u8, data: [u8], mut out: [u8]) fails { cramcodecs.Error } {
+        let status = Native.decode(method, data, mut out)
+        if status < 0 { fail cramcodecs.Error.Unsupported }
+        if status == 2 { fail cramcodecs.Error.Limit }
+        if status != 0 { fail cramcodecs.Error.Invalid }
+    }
+}

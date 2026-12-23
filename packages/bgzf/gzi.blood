@@ -1,0 +1,72 @@
+namespace bgzf
+
+/// A BGZF .gzi index. Maps decoded byte positions to compressed block
+/// boundaries, including an implicit entry for file offset zero.
+pub struct Gzi { priv spans: Vec<Span> }
+
+/// Decode an index of little-endian (compressed, uncompressed) offset
+/// pairs. Reject truncated or unordered entries and impossible block sizes.
+pub fn parse_gzi(data: [u8]) -> Gzi fails { Error } {
+    if data.len() < 8 || (data.len() - 8) % 16 != 0 { fail Error.InvalidOffset }
+    let n = std.bytes.load_u64_le(data, 0)
+    if n != (data.len() - 8) / 16 { fail Error.InvalidOffset }
+    let spans = Vec.with_capacity<Span>(n + 1)
+    let last = Span { address: 0, begin: 0 }
+    spans.push(last)
+    for i in 0..n {
+        let address = std.bytes.load_u64_le(data, 8 + 16 * i)
+        let begin = std.bytes.load_u64_le(data, 16 + 16 * i)
+        if i == 0 && address == 0 && begin == 0 { continue }
+        if address <= last.address || address > MAX_ADDRESS || address - last.address > MAX_BLOCK ||
+            begin < last.begin || begin - last.begin > MAX_BLOCK {
+            fail Error.InvalidOffset
+        }
+        last = Span { address, begin }
+        spans.push(last)
+    }
+    Gzi { spans }
+}
+
+/// Load a .gzi file by path.
+pub fn Gzi.open(path: str) -> Gzi needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    parse_gzi(std.sys.Fs.read(path)?)?
+}
+
+/// Translate the position of a decoded byte to a virtual offset.
+/// Seeking and reading verifies that the selected byte actually exists.
+pub fn Gzi.locate(index: Gzi, position: u64) -> u64 fails { Error } {
+    let lo: u64 = 0
+    let hi = index.spans.len()
+    while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2
+        if index.spans[mid].begin <= position { lo = mid } else { hi = mid }
+    }
+    let span = index.spans[lo]
+    virtual_offset(span.address, position - span.begin)?
+}
+
+/// Record a .gzi index while reading. Call before the first read. Seeking
+/// is disabled until take_index after EOF.
+pub fn Reader.start_index(mut r: Reader) fails { Error } {
+    if r.source.position() != 0 || r.indexing || r.eof { fail Error.InvalidOffset }
+    r.indexing = true
+    r.index.push(Span { address: 0, begin: 0 })
+}
+
+/// Take a completed .gzi index after reading to physical EOF. The
+/// terminal EOF marker and implicit file origin are omitted on encoding.
+pub fn Reader.take_index(mut r: Reader) -> Gzi fails { Error } {
+    if !r.indexing || !r.eof { fail Error.InvalidOffset }
+    r.indexing = false
+    if r.marker && r.index.len() > 1 { r.index.truncate(r.index.len() - 1) }
+    Gzi { spans: std.mem.replace(mut r.index, []) }
+}
+
+/// Append this index in bgzip's little-endian binary format.
+pub fn Gzi.encode(index: Gzi, mut out: std.bytes.Bytes) {
+    out.push_u64_le(index.spans.len() - 1)
+    for i in 1..index.spans.len() {
+        out.push_u64_le(index.spans[i].address)
+        out.push_u64_le(index.spans[i].begin)
+    }
+}

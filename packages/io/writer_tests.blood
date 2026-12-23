@@ -1,0 +1,29 @@
+namespace io
+
+test "flush order, direct bypass and atomic commit or abort" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("data")?
+        let fd = std.sys.Fs.open(path, .Truncate)?
+        let w = Writer.from_file(move fd, 3)
+        try {
+            w.write("ab")?
+            w.write(b"cd\x00\xff")?
+            w.write_line("e")?
+        } catch { e => { w.abort(); fail e } }
+        w.close()?
+        assert bstr.equal(std.sys.Fs.read(path)?, b"abcd\x00\xffe\n")
+        let staged = Writer.atomic(path, 384)?
+        try {
+            staged.write("lost")?
+            staged.flush()?
+        } catch { e => { staged.abort(); fail e } }
+        staged.abort()
+        assert bstr.equal(std.sys.Fs.read(path)?, b"abcd\x00\xffe\n")
+        let new = Writer.atomic(path, 384)?
+        try { new.write("kept")? } catch { e => { new.abort(); fail e } }
+        new.close()?
+        assert std.sys.Fs.read_text(path)? == "kept"
+    }
+}

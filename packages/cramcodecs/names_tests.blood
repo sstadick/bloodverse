@@ -1,0 +1,46 @@
+namespace cramcodecs
+
+priv fn add_stream(mut t: Tokens, column: u64, code: u64, content: [u8]) {
+    t.streams[column * 13 + code] = Descriptor { start: t.data.len(), length: content.len(), generated: -2 }
+    t.data.push_bytes(content)
+}
+
+test "Tok3 repeated text prefix, number, delta and full duplicate" {
+    let t = empty_tokens()
+    for i in 0..65 { t.streams.push(Descriptor {}) }
+    add_stream(mut t, 0, 0, b"\x06\x06\x05\x06")
+    add_stream(mut t, 0, 5, b"\x01\x00\x00\x00")
+    add_stream(mut t, 0, 6, b"\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00")
+    t.streams[13] = Descriptor { length: 3, generated: 1 }
+    add_stream(mut t, 1, 1, b"instrument0123456789\x00")
+    t.streams[26] = Descriptor { length: 3, generated: 2 }
+    add_stream(mut t, 2, 2, b":")
+    add_stream(mut t, 3, 0, b"\x07\x08\x08")
+    add_stream(mut t, 3, 7, b"\x09\x00\x00\x00")
+    add_stream(mut t, 3, 8, b"\x01\x01")
+    add_stream(mut t, 4, 0, b"\x0c\x0c\x0c")
+    let want = b"instrument0123456789:9\x00instrument0123456789:10\x00instrument0123456789:10\x00instrument0123456789:11\x00"
+    let dst = Vec.filled<u8>(want.len(), 255)
+    names(mut t, 4, 8192, mut dst.view_of_mut())?
+    assert std.bytes.eq(dst, want)
+    for i in 0..t.streams.len() { t.streams[i].at = 0 }
+    t.streams[6].length -= 1
+    let truncated = try names(mut t, 4, 8192, mut dst.view_of_mut())
+    assert truncated is .Err(Error.Truncated)
+}
+
+test "name copies require complete nonoverlapping input and enough space" {
+    let data: [u8; 34] = [0; 34]
+    for n in 0..18 {
+        for j in 0..n { data[j] = (j + 1).to_u8() }
+        let at = n
+        copy_name(mut data, mut at, 0, n.to_u32())?
+        assert at == n + n && std.bytes.eq(data[..n], data[n..at])
+        at = n
+        let overlap = try copy_name(mut data, mut at, 1, n.to_u32())
+        assert overlap is .Err(Error.Invalid) && at == n
+    }
+    let end = data.len() - 1
+    let full = try copy_name(mut data, mut end, 0, 2)
+    assert full is .Err(Error.Invalid) && end == data.len() - 1
+}

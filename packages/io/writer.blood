@@ -1,0 +1,112 @@
+namespace io
+
+priv linear enum Output {
+    File(std.os.Fd)
+    Atomic(std.sys.AtomicFile)
+    Stdout
+}
+
+/// Buffered binary output. Finish with close to report final write errors,
+/// or abort to discard pending bytes after an error.
+pub linear struct Writer {
+    priv output: Output
+    priv data: std.bytes.Bytes
+    priv capacity: u64
+    priv sent: u64 = 0
+    priv positioned: bool = false
+}
+
+/// Create or truncate a file for direct writes.
+pub fn Writer.create(path: str) -> Writer needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    Writer.from_file(move fd, BUFFER_SIZE)
+}
+
+/// Stage output beside the destination and replace it only on successful close.
+/// Use for regular files. The destination's permissions are set by mode and umask.
+pub fn Writer.atomic(path: str, mode: u32) -> Writer needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.AtomicFile.create(path, mode)?
+    Writer { output: .Atomic(file), data: std.bytes.Bytes.with_capacity(BUFFER_SIZE), capacity: BUFFER_SIZE }
+}
+
+/// Take ownership of a writable descriptor. Zero selects the default capacity.
+pub fn Writer.from_file(move fd: std.os.Fd, capacity: u64) -> Writer {
+    let size = if capacity == 0 { BUFFER_SIZE } else { capacity }
+    Writer { output: .File(fd), data: std.bytes.Bytes.with_capacity(size), capacity: size }
+}
+
+/// Buffer standard output. Closing this writer leaves stdout open.
+pub fn Writer.stdout() -> Writer {
+    Writer { output: .Stdout, data: std.bytes.Bytes.with_capacity(BUFFER_SIZE), capacity: BUFFER_SIZE }
+}
+
+priv fn send(output: Output, bytes: [u8], at: u64, positioned: bool)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    match output {
+        .Stdout => std.sys.Stdio.write_out(bytes)?
+        .File(fd) => if positioned {
+            let _ = std.sys.Fs.write_at(fd, at, bytes)?
+        } else { std.sys.Fs.write_all(fd, bytes)? }
+        .Atomic(file) => file.write_all(bytes)?
+    }
+}
+
+/// Next write offset including buffered data. Relative to the original
+/// stream start, or absolute after a seek.
+pub fn Writer.position(w: Writer) -> u64 { w.sent + w.data.len() }
+
+/// Flush a direct file and position subsequent writes at an absolute offset.
+/// Atomic writers and stdout support sequential writes only.
+pub fn Writer.seek(mut w: Writer, at: u64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if !(w.output is .File(_)) || at > std.sys.MAX_FILE_LEN { fail std.sys.io(.Invalid, "") }
+    w.flush()?
+    w.sent = at
+    w.positioned = true
+}
+
+/// Write all pending bytes without closing or committing the file.
+pub fn Writer.flush(mut w: Writer) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if w.data.len() == 0 { return }
+    send(w.output, w.data, w.sent, w.positioned)?
+    w.sent += w.data.len()
+    w.data.clear()
+}
+
+/// Append arbitrary bytes. Large writes bypass the buffer after a flush.
+pub fn Writer.write(mut w: Writer, bytes: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if bytes.len() > w.capacity - w.data.len() { w.flush()? }
+    if bytes.len() >= w.capacity {
+        send(w.output, bytes, w.sent, w.positioned)?
+        w.sent += bytes.len()
+    }
+    else { w.data.push_bytes(bytes) }
+}
+
+/// Append bytes and a single LF.
+pub fn Writer.write_line(mut w: Writer, line: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    w.write(line)?
+    w.write("\n")?
+}
+
+/// Discard pending data and close. Removes the temporary file of an atomic writer.
+pub fn Writer.abort(move w: Writer) needs { std.sys.Fs } {
+    let Writer { output, data: _, capacity: _, sent: _, positioned: _ } = move w
+    match move output {
+        .Stdout => ()
+        .File(fd) => std.sys.close_quiet(move fd)
+        .Atomic(file) => file.abort()
+    }
+}
+
+/// Flush and close, committing staged output only if all writes succeeded.
+pub fn Writer.close(move w: Writer) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    try { w.flush()? } catch {
+        e => { w.abort(); fail e }
+    }
+    let Writer { output, data: _, capacity: _, sent: _, positioned: _ } = move w
+    match move output {
+        .Stdout => ()
+        .File(fd) => std.sys.Fs.close(move fd)?
+        .Atomic(file) => file.commit()?
+    }
+}

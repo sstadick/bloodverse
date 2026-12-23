@@ -1,0 +1,186 @@
+--- a/packages/pileup/admit.blood
++++ b/packages/pileup/admit.blood
+@@ -1,81 +1,44 @@
+ namespace pileup
+
+-// The pending array overestimates the number of occupied slots. Below
+-// the limit no read can be rejected, so expired ends can stay until the
+-// next scan. Zero threshold selects the exact min-heap instead.
+-priv struct Ends {
+-    priv pending: Vec<u32>
+-    priv live: std.BinaryHeap<std.Reverse<u32>>
+-    priv threshold: u64 = 0
+-    priv previous: u32 = std.u32.MAX
++// Min-heap of alignment ends. Retain ends that equal the next start.
++// They still occupy a slot when the pileup cursor reaches that start.
++priv fn expire(mut ends: Vec<u32>, start: u32) {
++    while ends.len() != 0 && ends[0] < start {
++        let n = ends.len() - 1
++        let last = ends[n]
++        ends.truncate(n)
++        if n == 0 { break }
++        let i: u64 = 0
++        while 2 * i + 1 < n {
++            let j = 2 * i + 1
++            if j + 1 < n && ends[j + 1] < ends[j] { j += 1 }
++            if ends[j] >= last { break }
++            ends[i] = ends[j]
++            i = j
++        }
++        ends[i] = last
++    }
+ }
+
+-priv fn end_buffer() -> Ends {
+-    Ends { pending: [], live: std.BinaryHeap.new<std.Reverse<u32>>() }
++priv fn insert_end(mut ends: Vec<u32>, end: u32) {
++    let i = ends.len()
++    ends.push(end)
++    while i != 0 {
++        let parent = (i - 1) / 2
++        if ends[parent] <= end { break }
++        ends[i] = ends[parent]
++        i = parent
++    }
++    ends[i] = end
+ }
+
+-priv fn reset_ends(mut e: Ends, limit: u64) {
+-    e.previous = std.u32.MAX
+-    e.pending.clear()
+-    e.live.clear()
+-    e.threshold = std.num.min(4096u64, limit)
+-}
+-
+-// Ends equal to this start still occupy a slot. Reclaim at least one
+-// quarter of the buffer, double its size, or switch to a heap for the
+-// remaining starts. This bounds the cost of repeated dense overlaps.
+-priv fn compact(mut e: Ends, start: u32, limit: u64) {
+-    let n: u64 = 0
+-    for i in 0..e.pending.len() {
+-        let x = e.pending[i]
+-        if x >= start {
+-            e.pending[n] = x
+-            n += 1
+-        }
+-    }
+-    e.pending.truncate(n)
+-    // Grow earlier when we can, to leave room for a full batch.
+-    if 2 * n <= e.threshold { return }
+-    if e.threshold < limit && e.threshold < 65536 {
+-        e.threshold = std.num.min(limit, e.threshold * 2)
+-        return
+-    }
+-    if 4 * n <= 3 * e.threshold { return }
+-    for x in e.pending { e.live.push(std.Reverse.new(x)) }
+-    e.pending.clear()
+-    e.threshold = 0
+-}
+-
+-// The cursor advances for the first read at each new position even
+-// when the heap already holds the requested number of reads.
++// The batch and streaming paths use exactly the same start cursor.
+ @inline
+-priv fn push_live(mut live: std.BinaryHeap<std.Reverse<u32>>, start: u32, end: u32) {
+-    if live.peek_cloned() is .Some(first) {
+-        if first.value < start {
+-            // Reuse one expired slot before removing any others.
+-            let _ = live.replace_top(std.Reverse.new(end))
+-            while live.peek_cloned() is .Some(top) {
+-                if top.value >= start { break }
+-                let _ = live.pop()
+-            }
+-            return
+-        }
+-    }
+-    live.push(std.Reverse.new(end))
+-}
+-
+-@inline(always)
+-priv fn accept(mut e: Ends, tid: i32, start: u32, end: u32, cap: u64) -> bool {
+-    let same = e.previous == start || (e.previous == std.u32.MAX && tid == 0 && start == 0)
+-    if e.threshold != 0 && e.pending.len() == e.threshold { compact(mut e, start, cap) }
+-    if e.threshold != 0 {
+-        if end != start || !same { e.pending.push(end) }
+-    } else if same {
+-        if e.live.len() >= cap { return false }
+-        if end != start { e.live.push(std.Reverse.new(end)) }
+-    } else {
+-        push_live(mut e.live, start, end)
+-    }
+-    e.previous = start
++priv fn accept(mut ends: Vec<u32>, mut previous: u32, tid: i32, start: u32, end: u32, cap: u64) -> bool {
++    let same = previous == start || (previous == std.u32.MAX && tid == 0 && start == 0)
++    if !same { expire(mut ends, start) }
++    if same && ends.len() >= cap { return false }
++    if end != start || !same { insert_end(mut ends, end) }
++    previous = start
+     true
+ }
+@@ -88,9 +51,10 @@
+     let cap = std.num.min(limit, 2147483647u32).to_u64()
+     if s.len() <= cap && !s.restricted { return 0 }
+-    reset_ends(mut s.ends, cap)
++    s.heap.clear()
++    let previous: u32 = std.u32.MAX
+     let rejected: u64 = 0
+     for i in 0..s.len() {
+         let r = s.reads[i]
+-        let skip = !accept(mut s.ends, s.tid, r.start, r.end, cap)
++        let skip = !accept(mut s.heap, mut previous, s.tid, r.start, r.end, cap)
+         s.reads[i].excluded = skip
+         if skip { rejected += 1 }
+@@ -108,12 +72,13 @@
+     priv tid: i32 = -1
+     priv last: u32 = 0
++    priv previous: u32 = 4294967295
+     priv limit: u64
+     priv budget: u64
+     priv remaining: u64 = 0
+-    priv ends: Ends
++    priv heap: Vec<u32>
+ }
+
+ priv fn admission(limit: u32, max_bytes: u32) -> Admission {
+-    Admission { limit: std.num.min(limit, 2147483647u32).to_u64(), budget: max_bytes.to_u64(), ends: end_buffer() }
++    Admission { limit: std.num.min(limit, 2147483647u32).to_u64(), budget: max_bytes.to_u64(), heap: [] }
+ }
+
+@@ -121,6 +86,7 @@
+     a.tid = -1
+     a.last = 0
++    a.previous = std.u32.MAX
+     a.remaining = a.budget
+-    reset_ends(mut a.ends, a.limit)
++    a.heap.clear()
+ }
+
+@@ -136,4 +102,4 @@
+     if bytes > a.remaining { fail Error.TooLarge }
+     a.remaining -= bytes
+-    accept(mut a.ends, rec.tid, pos, pos + rec.reference_len, a.limit)
++    accept(mut a.heap, mut a.previous, rec.tid, pos, pos + rec.reference_len, a.limit)
+ }
+--- a/packages/pileup/store.blood
++++ b/packages/pileup/store.blood
+@@ -34,5 +34,5 @@
+     priv positions: u64 = 0
+     priv cigars: Vec<u32>
+-    priv ends: Ends
++    priv heap: Vec<u32>
+     priv tid: i32 = -1
+     priv bound: u32
+@@ -45,5 +45,5 @@
+ /// 255 for every score. The logical payload limit stays the same.
+ pub fn Store.new(max_bytes: u32, keep_qualities: bool = true) -> Store {
+-    Store { keep_qualities, reads: [], names: [], bases: [], qualities: [], cigars: [], ends: end_buffer(), bound: max_bytes }
++    Store { keep_qualities, reads: [], names: [], bases: [], qualities: [], cigars: [], heap: [], bound: max_bytes }
+ }
+
+@@ -56,5 +56,5 @@
+     s.positions = 0
+     s.cigars.clear()
+-    reset_ends(mut s.ends, 0)
++    s.heap.clear()
+     s.tid = -1
+     s.restricted = false

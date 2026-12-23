@@ -1,0 +1,245 @@
+namespace bstr
+
+/// First scalar, consumed byte count and validity. Malformed input consumes
+/// one maximal subpart and yields U+FFFD. Empty input consumes zero bytes.
+@inline(always)
+pub fn decode_utf8(s: [u8]) -> (u32, u64, bool) {
+    if s.len() == 0 { return (0xfffd, 0, false) }
+    let a = s[0]
+    if a < 128 { return (a.to_u32(), 1, true) }
+    if a < 0xc2 || a > 0xf4 || s.len() < 2 { return (0xfffd, 1, false) }
+    // The second byte excludes overlong encodings, surrogates, and
+    // values beyond U+10FFFF. Rejection here consumes just the lead.
+    let b = s[1]
+    if b & 0xc0 != 0x80 || (a == 0xe0 && b < 0xa0) || (a == 0xed && b >= 0xa0) ||
+        (a == 0xf0 && b < 0x90) || (a == 0xf4 && b >= 0x90) {
+        return (0xfffd, 1, false)
+    }
+    let prefix = (a.to_u32() << 6) | (b & 63).to_u32()
+    if a < 0xe0 { return (prefix & 0x7ff, 2, true) }
+    if s.len() < 3 || s[2] & 0xc0 != 0x80 { return (0xfffd, 2, false) }
+    let three = (prefix << 6) | (s[2] & 63).to_u32()
+    if a < 0xf0 { return (three & 0xffff, 3, true) }
+    if s.len() < 4 || s[3] & 0xc0 != 0x80 { return (0xfffd, 3, false) }
+    (((three & 0x7fff) << 6) | (s[3] & 63).to_u32(), 4, true)
+}
+
+/// Final scalar or malformed subpart, with its width and validity.
+pub fn decode_last_utf8(s: [u8]) -> (u32, u64, bool) {
+    let n = s.len()
+    if n == 0 { return (0xfffd, 0, false) }
+    let i = n - 1
+    if s[i] < 128 { return (s[i].to_u32(), 1, true) }
+    while i > 0 && n - i < 4 && (s[i] & 0xc0) == 0x80 { i -= 1 }
+    let (cp, width, ok) = decode_utf8(s[i..])
+    if width == n - i { (cp, width, ok) } else { (0xfffd, 1, false) }
+}
+
+/// First scalar and width, substituting U+FFFD for malformed input.
+@inline(always)
+pub fn decode_utf8_lossy(s: [u8]) -> (u32, u64) {
+    let (cp, n, _) = decode_utf8(s)
+    (cp, n)
+}
+
+/// Last scalar and width, substituting U+FFFD for malformed input.
+pub fn decode_last_utf8_lossy(s: [u8]) -> (u32, u64) {
+    let (cp, n, _) = decode_last_utf8(s)
+    (cp, n)
+}
+
+/// Length of the valid prefix and the first error length. Zero means
+/// valid, -1 means truncated at EOF, and 1..3 count malformed bytes.
+pub fn validate_utf8(s: [u8]) -> (u64, i64) {
+    try {
+        std.bytes.validate_utf8(s)?
+        (s.len(), 0)
+    } catch {
+        std.Malformed { at } => {
+            // Blood reports the offending continuation or EOF. bstr
+            // reports the start of the entire ill-formed subsequence.
+            let start = std.bytes.utf8_rewind_incomplete(s, at)
+            if at == s.len() { (start, -1) }
+            else { (start, std.num.max(at - start, 1).to_i64()) }
+        }
+    }
+}
+
+/// True for well-formed UTF-8, including empty input.
+@inline(always)
+pub fn is_utf8(s: [u8]) -> bool { std.bytes.is_valid_utf8(s) }
+
+/// Whether every byte is below 128.
+@inline(always)
+pub fn is_ascii(s: [u8]) -> bool { std.bytes.is_ascii(s) }
+
+/// First byte offset with the high bit set, or -1.
+pub fn find_non_ascii_byte(s: [u8]) -> i64 {
+    offset(std.bytes.find_non_ascii(s, 0, s.len()), s.len())
+}
+
+/// Find the literal UTF-8 encoding of cp. Invalid scalar values never match.
+pub fn find_char(s: [u8], cp: u32) -> i64 {
+    if cp < 128 { return find_byte(s, cp.to_u8()) }
+    let bytes: [u8; 4] = [0; 4]
+    let n = std.bytes.encode_utf8_at(mut bytes, 0, cp) ?? return -1
+    find(s, bytes[..n])
+}
+
+/// Find the rightmost literal UTF-8 encoding of cp, or -1.
+pub fn rfind_char(s: [u8], cp: u32) -> i64 {
+    if cp < 128 { return rfind_byte(s, cp.to_u8()) }
+    let bytes: [u8; 4] = [0; 4]
+    let n = std.bytes.encode_utf8_at(mut bytes, 0, cp) ?? return -1
+    rfind(s, bytes[..n])
+}
+
+/// Cursor yielding (start, exclusive end, scalar) in original byte coordinates.
+@derive(Copy)
+pub struct CharIndices {
+    priv data: [u8]
+    priv at: u64
+}
+
+/// Iterate scalars with byte ranges. Each malformed subpart yields U+FFFD.
+pub fn char_indices(s: [u8]) -> CharIndices { CharIndices { data: s, at: 0 } }
+
+/// Return the next scalar and its original half-open range.
+@inline(always)
+@overflow(wrap)
+pub fn CharIndices.next(mut it: CharIndices) -> Option<(u64, u64, u32)> {
+    let start = it.at
+    if start == it.data.len() { return .None }
+    if it.data[start] < 128 {
+        it.at += 1
+        return .Some((start, it.at, it.data[start].to_u32()))
+    }
+    let (cp, n) = decode_utf8_lossy(it.data[start..])
+    it.at += n
+    .Some((start, it.at, cp))
+}
+
+/// Cursor yielding decoded Unicode scalars.
+@derive(Copy)
+pub struct Chars {
+    priv indices: CharIndices
+}
+
+/// Decode scalars without allocating a repaired copy.
+pub fn chars(s: [u8]) -> Chars { Chars { indices: char_indices(s) } }
+
+/// Return the next scalar, replacing malformed subparts with U+FFFD.
+@inline(always)
+pub fn Chars.next(mut it: Chars) -> Option<u32> {
+    let .Some(item) = it.indices.next() else { return .None }
+    let (_, _, cp) = item
+    .Some(cp)
+}
+
+/// Cursor splitting a byte slice into pairs of valid and invalid UTF-8.
+@derive(Copy)
+pub struct Utf8Chunks {
+    priv data: [u8]
+    priv at: u64
+}
+
+/// Each chunk contains a valid prefix followed by at most one malformed subpart.
+pub fn utf8_chunks(s: [u8]) -> Utf8Chunks { Utf8Chunks { data: s, at: 0 } }
+
+/// Borrow the next (valid, malformed) pair. An empty input has no chunks.
+pub fn Utf8Chunks.next(mut it: Utf8Chunks) -> Option<([u8], [u8])> {
+    let start = it.at
+    let n = it.data.len()
+    if start == n { return .None }
+    let (len, error) = validate_utf8(it.data[start..])
+    let end = start + len
+    it.at = if error < 0 { n } else { end + error.to_u64() }
+    .Some((it.data[start..end], it.data[end..it.at]))
+}
+
+/// Append valid text and one U+FFFD for each malformed subpart.
+pub fn to_str_lossy_into(s: [u8], mut out: std.bytes.Bytes) {
+    let (valid, error) = validate_utf8(s)
+    out.push_bytes(s[..valid])
+    if error != 0 { repair(s[valid..], mut out) }
+}
+
+// Keep valid runs intact until the first invalid byte. Each bit marks a
+// non-ASCII byte. A multibyte scalar may consume several following bits
+// and extend up to three bytes beyond the last vector.
+@inline(always)
+@overflow(wrap)
+priv fn repair_chunk(mut w: std.bytes.SpareWriter, s: [u8], begin: u64, end: u64) -> u64 {
+    let i = begin
+    let start = begin
+    while i < end {
+        let base = i
+        let advance = 1u64
+        let hits: u32 = 1
+        if end - base >= 32 {
+            let v = std.simd.u8x32.load(s, base)
+            hits = (v >= 128).bitmask()
+            if hits == 0 {
+                i = std.bytes.find_non_ascii(s, base + 32, end)
+                continue
+            }
+            if hits == std.u32.MAX && ((v >= 0xc2) & (v <= 0xf4)).bitmask() == 0 {
+                if i > start { w.push_bytes(s[start..i]) }
+                // All 32 high bytes are impossible leading bytes.
+                w.push_bytes("�")
+                w.copy_within(3, 31 * 3)
+                i += 32
+                start = i
+                continue
+            }
+            advance = 32
+        } else if s[i] < 128 { i += 1; continue }
+        while hits != 0 {
+            let bit = hits.trailing_zeros()
+            hits = hits & (hits - 1)
+            let pos = base + bit.to_u64()
+            if pos < i { continue }
+            let b = s[pos]
+            i = pos + 1
+            if b >= 0xc2 && b <= 0xf4 {
+                let (_, width, ok) = decode_utf8(s[pos..])
+                i = pos + width
+                if ok { continue }
+            }
+            if pos > start {
+                if pos - start == 1 { w.push(s[start]) }
+                else { w.push_bytes(s[start..pos]) }
+            }
+            w.push_bytes("�")
+            start = i
+        }
+        i = std.num.max(i, base + advance)
+    }
+    w.push_bytes(s[start..i])
+    i
+}
+
+priv fn repair(s: [u8], mut out: std.bytes.Bytes) {
+    let i: u64 = 0
+    while i < s.len() {
+        let end = std.num.min(i + 4096, s.len())
+        // Leave room for a final scalar that straddles the chunk boundary.
+        let _ = out.write_spare((end - i) * 3 + 3) { w =>
+            i = repair_chunk(mut w, s, i, end)
+        }
+    }
+}
+
+/// Convert arbitrary bytes to owned UTF-8, replacing each malformed subpart once.
+@inline(never)
+pub fn to_str_lossy(s: [u8]) -> str {
+    try { std.bytes.to_str(s)? } catch {
+        std.Malformed { at } => {
+            let start = std.bytes.utf8_rewind_incomplete(s, at)
+            let out = std.bytes.Bytes.with_capacity(s.len() + 16)
+            out.push_bytes(s[..start])
+            repair(s[start..], mut out)
+            out.into_str_lossy()
+        }
+    }
+}

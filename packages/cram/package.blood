@@ -1,0 +1,14 @@
+Package {
+    name: "cram"
+    caps: [.Fs, .Stdio, .Scheduler]
+    test_caps: [.Env]
+    deps: [
+        Dep { name: "seqair", caps: [.Fs, .Stdio, .Scheduler], source: .Path { path: "../seqair" } }
+        Dep { name: "faidx", caps: [.Fs, .Stdio, .Scheduler], source: .Path { path: "../faidx" } }
+        Dep { name: "io", caps: [.Fs, .Stdio], source: .Path { path: "../io" } }
+        Dep { name: "bstr", source: .Path { path: "../bstr" } }
+        Dep { name: "cramcodecs", source: .Path { path: "../cramcodecs" } }
+        Dep { name: "deflate", source: .Path { path: "../deflate" } }
+        Dep { name: "bgzf", caps: [.Fs, .Stdio, .Scheduler], source: .Path { path: "../bgzf" } }
+    ]
+}

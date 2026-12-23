@@ -1,0 +1,126 @@
+namespace cram
+
+// Core data is read most-significant-bit first. External streams have
+// independent byte positions shared by every descriptor for that ID.
+@inline
+priv fn bits(mut b: Blocks, n: u64) -> u32 fails { Error } {
+    let data = b.parts[b.core].data.view_of()
+    if n > 32 || n > data.len() * 8 - b.bit { fail Error.Truncated }
+    let left = n
+    let value: u64 = 0
+    while left > 0 {
+        let room = 8 - (b.bit & 7)
+        let count = std.num.min(left, room)
+        value = (value << count) | ((data[b.bit >> 3].to_u64() >> (room - count)) & ((1u64 << count) - 1))
+        left -= count
+        b.bit += count
+    }
+    value.to_u32()
+}
+
+priv fn huffman(m: Map, enc: Encoding, mut b: Blocks) -> i32 fails { Error } {
+    if enc.count == 1 { return m.symbols[enc.first].value }
+    let code: u64 = 0
+    let width: u64 = 0
+    let i = enc.first
+    while i < enc.first + enc.count {
+        let sym = m.symbols[i]
+        let n = sym.width.to_u64()
+        code = (code << (n - width)) | bits(mut b, n - width)?.to_u64()
+        width = n
+        if code < sym.code.to_u64() { fail Error.Invalid }
+        let index = i + code - sym.code.to_u64()
+        if index < enc.first + enc.count && m.symbols[index].width == sym.width { return m.symbols[index].value }
+        while i < enc.first + enc.count && m.symbols[i].width == sym.width { i += 1 }
+    }
+    fail Error.Invalid
+}
+
+priv fn core_int(m: Map, enc: Encoding, mut b: Blocks, single: bool) -> i32 fails { Error } {
+    if enc.kind == 3 { return huffman(m, enc, mut b)? }
+    let raw: i64 = 0
+    if enc.kind == 6 { raw = bits(mut b, enc.width)?.to_i32().to_i64() }
+    else if enc.kind == 7 {
+        let unary: u64 = 0
+        while bits(mut b, 1)? == 1 { unary += 1; if unary > 32 { fail Error.Invalid } }
+        let width = if unary == 0 { enc.width } else { unary + enc.width - 1 }
+        if width > 32 || (unary > 0 && width == 32) { fail Error.Invalid }
+        let x = bits(mut b, width)?.to_u64()
+        if unary != 0 { x += (1u64 << width) - (1u64 << enc.width) }
+        raw = x.to_i32().to_i64()
+    } else if enc.kind == 9 {
+        let n: u64 = 0
+        while bits(mut b, 1)? == 0 { n += 1; if n > 31 { fail Error.Invalid } }
+        raw = ((1u64 << n) | bits(mut b, n)?.to_u64()).to_i32().to_i64() - 1
+    } else { fail Error.Invalid }
+    let result = raw - enc.offset.to_i64()
+    if single { return (result & 255).to_i32() }
+    if result < -2147483648 || result > 2147483647 { fail Error.Invalid }
+    result.to_i32()
+}
+
+@inline(always)
+priv fn integer(m: Map, index: u64, mut b: Blocks, single: bool) -> i32 fails { Error } {
+    let enc = m.descriptors[index]
+    if enc.kind == 0 { return 0 }
+    if enc.kind == 1 {
+        let i = enc.slot
+        if i == NONE { fail Error.Invalid }
+        let start = b.parts[i].at
+        let data = b.parts[i].data.view_of()
+        if start == data.len() { fail Error.Truncated }
+        let first = data[start]
+        if single || first < 128 {
+            b.parts[i].at = start + 1
+            return first.to_i32()
+        }
+        let input = Input { data, at: start }
+        let value = itf8(mut input)?
+        b.parts[i].at = input.at
+        return value
+    }
+    if enc.kind == 3 && enc.count == 1 { return m.symbols[enc.first].value }
+    core_int(m, enc, mut b, single)?
+}
+
+@inline(always)
+priv fn value(m: Map, mut b: Blocks, key: u64) -> i32 fails { Error } {
+    integer(m, m.series[key], mut b, key == FC || key == BA || key == QS || key == BS)?
+}
+
+priv fn bytes(m: Map, index: u64, mut b: Blocks, length: u64, mut out: Vec<u8>) fails { Error } {
+    if length > MAX_RECORD || out.len() > MAX_RECORD - length { fail Error.Limit }
+    if length == 0 { return }
+    let enc = m.descriptors[index]
+    if enc.kind == 0 { out.resize_u8(out.len() + length, 0); return }
+    if enc.kind == 1 {
+        let i = enc.slot
+        if i == NONE { fail Error.Invalid }
+        let start = b.parts[i].at
+        if length > b.parts[i].data.len() - start { fail Error.Truncated }
+        out.push_bytes(b.parts[i].data.view_of()[start..start + length])
+        b.parts[i].at += length
+    } else {
+        out.reserve_u8(length)
+        for i in 0..length { out.push(integer(m, index, mut b, true)?.to_u8()) }
+    }
+}
+
+priv fn array(m: Map, index: u64, mut b: Blocks, mut out: Vec<u8>) fails { Error } {
+    let enc = m.descriptors[index]
+    if enc.kind == 0 { return }
+    if enc.kind == 4 {
+        let n = integer(m, enc.length, mut b, false)?
+        if n < 0 { fail Error.Invalid }
+        bytes(m, enc.value, mut b, n.to_u64(), mut out)?
+    } else if enc.kind == 5 {
+        let i = enc.slot
+        if i == NONE { fail Error.Invalid }
+        let data = b.parts[i].data.view_of()[b.parts[i].at..]
+        let len = bstr.find_byte(data, enc.stop)
+        if len < 0 { fail Error.Truncated }
+        if out.len() + len.to_u64() > MAX_RECORD { fail Error.Limit }
+        out.push_bytes(data[..len.to_u64()])
+        b.parts[i].at += len.to_u64() + 1
+    } else { fail Error.Invalid }
+}

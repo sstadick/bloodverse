@@ -1,0 +1,55 @@
+namespace pileup
+
+/// How to count a retained alignment. The optional half-open mask uses
+/// reference coordinates. Positions in the mask contribute to masked
+/// and raw_depth only, plus resolved if a passing read replaces them.
+/// Elsewhere a rejected read contributes to failed.
+@derive(Copy)
+pub struct Selection {
+    pub passed: bool = true
+    pub mask_begin: u32 = 0
+    pub mask_end: u32 = 0
+    pub resolved: bool = false
+}
+
+priv fn selected(s: Store, r: Read, begin: u32, end: u32, passed: bool, min_quality: u8, mut c: Counter) {
+    if begin >= end { return }
+    if !passed { difference(mut c, begin, end, 2); return }
+    let n = r.seq_len.to_u64()
+    let q = r.quality.to_u64()
+    let p = r.packed.to_u64()
+    let packed = s.bases.view_of()[p..p + (n + 1) / 2]
+    let qualities = if s.keep_qualities { s.qualities.view_of()[q..q + n] } else { b"" }
+    let words = s.cigars.view_of()[r.cigar.to_u64()..r.cigar_end.to_u64()]
+    accumulate(mut c, r.start, begin, end, packed, qualities, min_quality, words.len(), { i => words[i] })
+}
+
+/// Summarize a store without constructing per-position entry lists.
+/// Select each overlapping, admitted read once by insertion index. The
+/// store's admission decisions apply. This resets the supplied counter
+/// and reuses its pages, ignoring its streaming admission limits.
+/// Visit all occupied positions in [begin, end), including masked ones.
+pub fn Store.summaries(s: Store, begin: u32, end: u32, min_quality: u8, mut c: Counter,
+    select: u64 -> Selection, visit: (u32, Summary) -> () fails E) fails E {
+    c.reset(begin, end)
+    for i in 0..s.len() {
+        let r = s.reads[i]
+        if r.start >= end { break }
+        let a = std.num.max(begin, r.start)
+        let b = std.num.min(end, r.end)
+        if r.excluded || a >= b { continue }
+        let page = (a - begin).to_u64() >> SHIFT
+        if page > c.next { drain(mut c, page, visit)? }
+        let how = select(i)
+        let left = std.num.max(a, how.mask_begin)
+        let right = std.num.min(b, how.mask_end)
+        if left < right {
+            difference(mut c, left, right, if how.resolved { 4 } else { 3 })
+            selected(s, r, a, left, how.passed, min_quality, mut c)
+            selected(s, r, right, b, how.passed, min_quality, mut c)
+        } else {
+            selected(s, r, a, b, how.passed, min_quality, mut c)
+        }
+    }
+    c.finish(visit)?
+}

@@ -1,0 +1,115 @@
+// Same command and checksum protocol as Jaiverse bench/direct.py.
+// The clock excludes I/O, setup, dispatch and a full warm-up pass.
+// Specialize the loop for each operation, as in the Jaiverse driver.
+// Black-box both input views inside every timed iteration.
+namespace benchmarks
+
+priv fn count(s: [u8], p: [u8], reverse: bool) -> u64 {
+    let hits = if reverse { bstr.rfind_iter(s, p) } else { bstr.find_iter(s, p) }
+    let n: u64 = 0
+    while hits.next().is_some() { n += 1 }
+    n
+}
+
+priv fn records(s: [u8]) -> u64 {
+    let it = bstr.lines(s)
+    let total: u64 = 0
+    while it.next() is .Some(line) { total += (bstr.find_byte(line, '|') + 1).to_u64() }
+    total
+}
+
+// Give each full traversal its own loop body, so its register allocation
+// does not depend on other operations in the dispatch function.
+@inline(never)
+priv fn sum_chars(d: [u8]) -> u64 {
+    let it = bstr.chars(d)
+    let sum: u64 = 1
+    while it.next() is .Some(c) { sum += c.to_u64() }
+    sum
+}
+
+@inline(never)
+priv fn sum_fields(d: [u8]) -> u64 {
+    let it = bstr.fields(d)
+    let sum: u64 = 1
+    while it.next() is .Some(part) { sum += part.len() + 3 }
+    sum
+}
+
+@inline(never)
+priv fn sum_lines(d: [u8]) -> u64 {
+    let it = bstr.lines(d)
+    let sum: u64 = 1
+    while it.next() is .Some(part) { sum += part.len() + 3 }
+    sum
+}
+
+@inline(never)
+priv fn sum_split(d: [u8], q: [u8]) -> u64 {
+    let it = bstr.split_str(d, q)
+    let sum: u64 = 1
+    while it.next() is .Some(part) { sum += part.len() + 3 }
+    sum
+}
+
+@inline(always)
+priv fn measure(s: [u8], p: [u8], reps: u64, op: |[u8], [u8]| -> u64) -> (u64, u64) {
+    let elapsed: u64 = 0
+    let checksum: u64 = 0
+    for pass in 0..2 {
+        checksum = 0
+        let start = std.perf.now_ns()
+        for i in 0..reps {
+            checksum += op(s[std.u64.black_box(0)..], p[std.u64.black_box(0)..])
+        }
+        elapsed = std.perf.now_ns() - start
+        let _ = checksum.black_box()
+    }
+    (elapsed, checksum)
+}
+
+priv fn dispatch(s: [u8], p: [u8], mode: str, n: u64) -> (u64, u64) {
+    let f = bstr.finder(p)
+    let r = bstr.finder_reverse(p)
+    match mode {
+        "find" => measure(s, p, n, { d, q => (bstr.find(d, q) + 1).to_u64() })
+        "rfind" => measure(s, p, n, { d, q => (bstr.rfind(d, q) + 1).to_u64() })
+        "prepared-find" => measure(s, p, n, { d, _ => (f.find(d) + 1).to_u64() })
+        "prepared-rfind" => measure(s, p, n, { d, _ => (r.rfind(d) + 1).to_u64() })
+        "count" => measure(s, p, n, { d, q => count(d, q, false) + 1 })
+        "rcount" => measure(s, p, n, { d, q => count(d, q, true) + 1 })
+        "records" => measure(s, p, n, { d, _ => records(d) + 1 })
+        _ => byte_operations(s, p, mode, n)
+    }
+}
+
+@inline(never)
+priv fn byte_operations(s: [u8], p: [u8], mode: str, n: u64) -> (u64, u64) {
+    match mode {
+        "find-set" => measure(s, p, n, { d, q => (bstr.find_byteset(d, q) + 1).to_u64() })
+        "rfind-set" => measure(s, p, n, { d, q => (bstr.rfind_byteset(d, q) + 1).to_u64() })
+        "find-not-set" => measure(s, p, n, { d, q => (bstr.find_not_byteset(d, q) + 1).to_u64() })
+        "rfind-not-set" => measure(s, p, n, { d, q => (bstr.rfind_not_byteset(d, q) + 1).to_u64() })
+        "non-ascii" => measure(s, p, n, { d, _ => (bstr.find_non_ascii_byte(d) + 1).to_u64() })
+        "valid" => measure(s, p, n, { d, _ => if bstr.is_utf8(d) { 2 } else { 1 } })
+        "chars" => measure(s, p, n, { d, _ => sum_chars(d) })
+        "fields" => measure(s, p, n, { d, _ => sum_fields(d) })
+        "lines" => measure(s, p, n, { d, _ => sum_lines(d) })
+        "split" => measure(s, p, n, { d, q => sum_split(d, q) })
+        "lower" => measure(s, p, n, { d, _ => bstr.to_ascii_lowercase(d).len() + 1 })
+        "replace" => measure(s, p, n, { d, q => bstr.replace(d, q, " = ").len() + 1 })
+        "lossy" => measure(s, p, n, { d, _ => bstr.to_str_lossy(d).len() + 1 })
+        "escape" => measure(s, p, n, { d, _ => bstr.escape_bytes(d).len() + 1 })
+        _ => { assert false; (0, 0) }
+    }
+}
+
+priv fn direct_run(args: Vec<str>) needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    assert args.len() == 4
+    let haystack = std.sys.Fs.read(args[0])?
+    let needle = std.sys.Fs.read(args[1])?
+    let iterations = std.num.parse_u64(args[3]) ?? 0
+    assert iterations > 0
+    let (elapsed, result) = dispatch(haystack, needle, args[2], iterations)
+    std.sys.Stdio.write_out("$elapsed $result\n")?
+}

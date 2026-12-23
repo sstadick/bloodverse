@@ -1,0 +1,53 @@
+namespace radix
+
+@derive(Copy, Eq)
+priv struct Entry { priv key: u64, priv position: u64 }
+
+test "generic records remain stable across skipped, odd and even passes" {
+    let rng = std.rand.seeded(992)
+    let scratch = Scratch.new()
+    for n in [0u64, 1, 2, 10, 32, 33, 120, 999, 4096] {
+        for mask in [0u64, 1, 0xff00, 0xff0000ff, 0x80010002ff, std.u64.MAX] {
+            let data = Vec.with_capacity<Entry>(n)
+            let expected = Vec.with_capacity<Entry>(n)
+            for i in 0..n {
+                let e = Entry { key: rng.below(std.u64.MAX) & mask, position: i }
+                data.push(e)
+                expected.push(e)
+            }
+            expected.sort_by_key({ e => e.key })
+            let slice = data.slice_mut(0, n)
+            scratch.sort_by(mut slice, { e => e.key })
+            for i in 0..n { assert data[i] == expected[i] }
+        }
+    }
+}
+
+test "high bits and all byte values" {
+    let data = [std.u64.MAX, 0u64, 7, 0x8000000000000000, 4, 7]
+    sort_by(mut data, { x => x })
+    assert data[0] == 0 && data[1] == 4 && data[2] == 7 && data[5] == std.u64.MAX
+    let bytes: [u64; 256] = [0; 256]
+    for i in 0..256 { bytes[i] = (255 - i) << 56 }
+    sort_by(mut bytes, { x => x })
+    for i in 0..256 { assert bytes[i] == i << 56 }
+}
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn reused(mut s: Scratch, mut numbers: [u64]) {
+    s.sort_by(mut numbers, { x => x })
+}
+
+test "scratch reuses storage and permutation moves owning records" {
+    let input = [0u64; 65]
+    for i in 0..65 { input[i] = 64 - i }
+    let s = Scratch.new()
+    s.sort_by(mut input, { x => x })
+    for i in 0..65 { input[i] = 64 - i }
+    reused(mut s, mut input)
+    let names: Vec<str> = []
+    for i in 0..65 { names.push("name-$i") }
+    let items = names.slice_mut(0, 65)
+    s.sort_by(mut items, { x => 10 - x.len() })
+    assert names[0] == "name-10" && names[55] == "name-0" && names[64] == "name-9"
+}

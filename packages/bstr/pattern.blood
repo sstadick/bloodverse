@@ -1,0 +1,438 @@
+namespace bstr
+
+/// A reusable substring searcher. The pattern is borrowed for its lifetime.
+@derive(Copy)
+pub struct Finder {
+    priv needle: [u8]
+    priv a: u64
+    priv b: u64
+    priv alphabet: u64 = 0
+}
+
+/// A reusable searcher for the rightmost occurrence, borrowing the pattern.
+@derive(Copy)
+pub struct FinderReverse {
+    priv search: Finder
+}
+
+/// Choose two discriminating bytes once for all subsequent searches.
+pub fn finder(needle: [u8]) -> Finder {
+    prepare(needle, std.u64.MAX)
+}
+
+// Only pay for a complete pass over a long pattern when there is room
+// to skip many windows, or when the caller explicitly asks to reuse it.
+priv fn prepare(needle: [u8], size: u64) -> Finder {
+    if needle.len() < 2 { return Finder { needle, a: 0, b: 0 } }
+    if size <= 32 || needle.len() > size { return Finder { needle, a: 0, b: needle.len() - 1 } }
+    let limit = std.num.min(needle.len(), 32)
+    let (a, b) = std.bytes.find_pair_offsets(needle[..limit])
+    if needle.len() > limit && needle[a] == needle[b] {
+        // Uniform prefixes are common in repeated runs. Try to pick a
+        // different value before accepting two identical probes.
+        let x = needle[a]
+        let other = small_set(needle[limit..], x, x, x, x, false, true)
+        b = if other < 0 { needle.len() - 1 } else { limit + other.to_u64() }
+    }
+    let alphabet: u64 = 0
+    if needle.len() >= 512 && size / 8 >= needle.len() {
+        for byte in needle { alphabet = alphabet | (1u64 << (byte.to_u64() & 63)) }
+    }
+    Finder { needle, a, b, alphabet }
+}
+
+/// Prepare a right-to-left searcher without reversing or copying the needle.
+pub fn finder_reverse(needle: [u8]) -> FinderReverse {
+    FinderReverse { search: finder(needle) }
+}
+
+/// First offset of needle, -1 on a miss. Empty needles match at zero.
+@inline(always)
+pub fn find(s: [u8], needle: [u8]) -> i64 { direct(s, needle, false) }
+
+/// Last starting offset of needle, -1 on a miss. Empty needles match at s.len().
+@inline(always)
+pub fn rfind(s: [u8], needle: [u8]) -> i64 { direct(s, needle, true) }
+
+// The one-byte loops handle long slices using several SIMD loads.
+// Keeping those loops out of the substring path reduces the work at
+// entry when the first position already matches.
+@inline(never)
+priv fn single_needle(s: [u8], c: u8, reverse: bool) -> i64 {
+    if reverse { rfind_byte(s, c) } else { find_byte(s, c) }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn direct(s: [u8], p: [u8], reverse: bool) -> i64 {
+    let m = p.len()
+    let n = s.len()
+    if m == 0 { return if reverse { n.to_i64() } else { 0 } }
+    if m > n { return -1 }
+    if m == 1 { return single_needle(s, p[0], reverse) }
+    if n - m < 32 { return tiny(s, p, reverse) }
+    let at = if reverse { n - m } else { 0 }
+    if s[at] == p[0] && equal(s[at..at + m], p) { return at.to_i64() }
+    if m <= 4 { return if reverse { word_reverse(s, p) } else { word_forward(s, p) } }
+    // Probe nearby starts before ranking bytes for a longer scan. Only
+    // verify the nearest candidate, then fall back on the general search.
+    let starts = n - m + 1
+    let i: u64 = 0
+    while i < 64 && starts - i >= 32 {
+        let base = if reverse { starts - i - 32 } else { i }
+        let a = std.simd.u8x32.load(s, base) == p[0]
+        let b = std.simd.u8x32.load(s, base + m - 1) == p[m - 1]
+        let mask = (a & b).bitmask()
+        if mask != 0 {
+            let bit = if reverse { 31 - mask.leading_zeros() } else { mask.trailing_zeros() }
+            let pos = base + bit.to_u64()
+            if equal(s[pos..pos + m], p) { return pos.to_i64() }
+            break
+        }
+        i += 32
+    }
+    let f = prepare(p, n)
+    if reverse { backward(f, s) } else { forward(f, s) }
+}
+
+/// Return whether any occurrence exists, including the empty pattern.
+@inline
+pub fn contains_str(s: [u8], needle: [u8]) -> bool { find(s, needle) >= 0 }
+
+/// Search a new haystack with this pattern. Returns -1 on a miss.
+@inline(always)
+pub fn Finder.find(f: Finder, s: [u8]) -> i64 { prepared(f, s, false) }
+
+/// Search a new haystack backwards. Returns -1 on a miss.
+@inline(always)
+pub fn FinderReverse.rfind(f: FinderReverse, s: [u8]) -> i64 { prepared(f.search, s, true) }
+
+@inline(always)
+@overflow(wrap)
+priv fn prepared(f: Finder, s: [u8], reverse: bool) -> i64 {
+    let m = f.needle.len()
+    if m > s.len() { return -1 }
+    if m == 0 { return if reverse { s.len().to_i64() } else { 0 } }
+    if m == 1 { return single_needle(s, f.needle[0], reverse) }
+    if s.len() - m < 32 { return tiny(s, f.needle, reverse) }
+    let at = if reverse { s.len() - m } else { 0 }
+    if s[at] == f.needle[0] && equal(s[at..at + m], f.needle) { return at.to_i64() }
+    if m <= 4 { return if reverse { word_reverse(s, f.needle) } else { word_forward(s, f.needle) } }
+    if reverse { backward(f, s) } else { forward(f, s) }
+}
+
+@inline(never)
+priv fn forward(f: Finder, s: [u8]) -> i64 { scan(f, s, false) }
+
+@inline(never)
+priv fn backward(f: Finder, s: [u8]) -> i64 { scan(f, s, true) }
+
+// For two through four bytes the vector mask is exact. Overlap a known
+// miss in the last block to finish entirely with bounded vector loads.
+@inline(always)
+@overflow(wrap)
+priv fn word_mask(s: [u8], i: u64, p: [u8], width: u64) -> simd<bool, 32> {
+    let left = (std.simd.u8x32.load(s, i) == p[0]) & (std.simd.u8x32.load(s, i + 1) == p[1])
+    if width == 2 { return left }
+    let third = std.simd.u8x32.load(s, i + 2) == p[2]
+    if width == 3 { return left & third }
+    left & (third & (std.simd.u8x32.load(s, i + 3) == p[3]))
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn short_word(s: [u8], p: [u8], reverse: bool, width: u64) -> i64 {
+    let n = s.len() - width + 1
+    let base = if reverse { n - 32 } else { 0 }
+    let head = word_mask(s, base, p, width).bitmask()
+    if head != 0 {
+        let bit = if reverse { 31 - head.leading_zeros() } else { head.trailing_zeros() }
+        return (base + bit.to_u64()).to_i64()
+    }
+    let i: u64 = 32
+    while n - i >= 128 {
+        let at = if reverse { n - i - 128 } else { i }
+        let w = s[at..at + 127 + width]
+        let m0 = word_mask(w, 0, p, width)
+        let m1 = word_mask(w, 32, p, width)
+        let m2 = word_mask(w, 64, p, width)
+        let m3 = word_mask(w, 96, p, width)
+        if ((m0 | m1) | (m2 | m3)).bitmask() != 0 {
+            let lo = m0.bitmask().to_u64() | (m1.bitmask().to_u64() << 32)
+            let hi = m2.bitmask().to_u64() | (m3.bitmask().to_u64() << 32)
+            if reverse {
+                if hi != 0 { return (at + 127 - hi.leading_zeros()).to_i64() }
+                return (at + 63 - lo.leading_zeros()).to_i64()
+            }
+            if lo != 0 { return (at + lo.trailing_zeros()).to_i64() }
+            return (at + 64 + hi.trailing_zeros()).to_i64()
+        }
+        i += 128
+    }
+    while i < n {
+        let step = std.num.min(i, n - 32)
+        let at = if reverse { n - step - 32 } else { step }
+        let hits = word_mask(s, at, p, width).bitmask()
+        if hits != 0 {
+            let bit = if reverse { 31 - hits.leading_zeros() } else { hits.trailing_zeros() }
+            return (at + bit.to_u64()).to_i64()
+        }
+        i += 32
+    }
+    -1
+}
+
+@inline(always)
+priv fn by_width(s: [u8], p: [u8], reverse: bool) -> i64 {
+    if p.len() == 2 { short_word(s, p, reverse, 2) }
+    else if p.len() == 3 { short_word(s, p, reverse, 3) }
+    else { short_word(s, p, reverse, 4) }
+}
+
+@inline(never)
+priv fn word_forward(s: [u8], p: [u8]) -> i64 { by_width(s, p, false) }
+
+@inline(never)
+priv fn word_reverse(s: [u8], p: [u8]) -> i64 { by_width(s, p, true) }
+
+// Short records can skip ranking the needle. Probe both ends together.
+@inline(always)
+@overflow(wrap)
+priv fn tiny(s: [u8], p: [u8], reverse: bool) -> i64 {
+    let m = p.len()
+    let n = s.len() - m + 1
+    let hits: u32 = 0
+    if n >= 16 {
+        let a = std.simd.u8x16.load(s, 0) == p[0]
+        let b = std.simd.u8x16.load(s, m - 1) == p[m - 1]
+        hits = (a & b).bitmask()
+        if n > 16 {
+            let c = std.simd.u8x16.load(s, n - 16) == p[0]
+            let d = std.simd.u8x16.load(s, s.len() - 16) == p[m - 1]
+            hits = hits | ((c & d).bitmask() << (n - 16).to_u32())
+        }
+        while hits != 0 {
+            let bit = if reverse { 31 - hits.leading_zeros() } else { hits.trailing_zeros() }
+            let at = bit.to_u64()
+            if m == 2 || std.bytes.eq(s[at..at + m], p) { return at.to_i64() }
+            hits = hits ^ (1u32 << bit)
+        }
+    } else {
+        for i in 0..n {
+            let at = if reverse { n - 1 - i } else { i }
+            if s[at] == p[0] && equal(s[at..at + m], p) { return at.to_i64() }
+        }
+    }
+    -1
+}
+
+@inline(always)
+priv fn candidates(left: [u8], right: [u8], i: u64, x: u8, y: u8) -> simd<bool, 32> {
+    (std.simd.u8x32.load(left, i) == x) & (std.simd.u8x32.load(right, i) == y)
+}
+
+// Skip 128 candidate positions per mask extraction. For a nonempty
+// mask resume at the first possible group of 32 in search order.
+@inline(always)
+@overflow(wrap)
+priv fn skip_groups(left: [u8], right: [u8], x: u8, y: u8, reverse: bool) -> u64 {
+    let n = left.len()
+    let i: u64 = 0
+    if n >= 128 && right.len() == n {
+        while i <= n - 128 {
+            let pos = if reverse { n - 128 - i } else { i }
+            let l = left[pos..pos + 128]
+            let r = right[pos..pos + 128]
+            let a = candidates(l, r, 0, x, y)
+            let b = candidates(l, r, 32, x, y)
+            let c = candidates(l, r, 64, x, y)
+            let d = candidates(l, r, 96, x, y)
+            if ((a | b) | (c | d)).bitmask() != 0 {
+                if (if reverse { d } else { a }).bitmask() != 0 { return i }
+                if (if reverse { c } else { b }).bitmask() != 0 { return i + 32 }
+                if (if reverse { b } else { c }).bitmask() != 0 { return i + 64 }
+                return i + 96
+            }
+            i += 128
+        }
+    }
+    i
+}
+
+// An absent bit excludes every window containing this byte. A present
+// bit can collide, so check the probes and verify each candidate.
+// Stop early if the alphabet is too dense to make skipping worthwhile.
+@overflow(wrap)
+priv fn skip_windows(f: Finder, s: [u8], reverse: bool) -> (u64, bool) {
+    let m = f.needle.len()
+    let starts = s.len() - m + 1
+    let i: u64 = 0
+    let streak: u64 = 0
+    while i < starts {
+        let at = if reverse { starts - i - 1 } else { i }
+        let edge = if reverse { at } else { at + m - 1 }
+        if (f.alphabet & (1u64 << (s[edge].to_u64() & 63))) == 0 {
+            i += m
+            streak = 0
+        } else {
+            if streak == 15 { break }
+            if s[at + f.a] == f.needle[f.a] && s[at + f.b] == f.needle[f.b] &&
+                equal(s[at..at + m], f.needle) {
+                return (at, true)
+            }
+            i += 1
+            streak += 1
+        }
+    }
+    (i, false)
+}
+
+// Each lane represents a possible match start. Both probes lie within the
+// window, even for the final load. Only verify candidates in search order.
+@inline(always)
+@overflow(wrap)
+priv fn scan(f: Finder, s: [u8], reverse: bool) -> i64 {
+    let m = f.needle.len()
+    let n = s.len()
+    // Both entry points already handled needles up to four bytes,
+    // misses by length and haystacks with at most 32 possible starts.
+    let starts = n - m + 1
+
+    let left = s[f.a..f.a + starts]
+    let right = s[f.b..f.b + starts]
+    let x = f.needle[f.a]
+    let y = f.needle[f.b]
+    let i: u64 = 0
+    if f.alphabet != 0 && f.alphabet != std.u64.MAX {
+        let (at, found) = skip_windows(f, s, reverse)
+        if found { return at.to_i64() }
+        i = at
+        if i >= starts { return -1 }
+    }
+    let misses: u64 = 0
+    while starts - i >= 32 {
+        if i != 0 && starts - i >= 128 {
+            if reverse {
+                i += skip_groups(left[..starts - i], right[..starts - i], x, y, true)
+            } else {
+                i += skip_groups(left[i..], right[i..], x, y, false)
+            }
+        }
+        if starts - i < 32 { break }
+        let base = if reverse { starts - i - 32 } else { i }
+        let hits = candidates(left, right, base, x, y).bitmask()
+        while hits != 0 {
+            let bit = if reverse { 31 - hits.leading_zeros() } else { hits.trailing_zeros() }
+            let at = base + bit.to_u64()
+            if equal(s[at..at + m], f.needle) { return at.to_i64() }
+            misses += 1
+            // Sparse hits on binary data should keep using SIMD. Charge
+            // each verification at least 64 bytes and bound total work.
+            let distance = if reverse { starts - at } else { at + 1 }
+            if misses >= 8 && misses > distance / std.num.max(m, 64) {
+                return dense_search(s, f.needle, at, reverse, distance)
+            }
+            hits = hits ^ (1u32 << bit)
+        }
+        i += 32
+    }
+    // Both callers handle up to 32 starts in tiny(). Overlap an earlier
+    // miss to test the remaining 1..31 lanes in a single bounded load.
+    if i < starts {
+        let base = if reverse { 0 } else { starts - 32 }
+        let hits = candidates(left, right, base, x, y).bitmask()
+        while hits != 0 {
+            let bit = if reverse { 31 - hits.leading_zeros() } else { hits.trailing_zeros() }
+            let at = base + bit.to_u64()
+            if equal(s[at..at + m], f.needle) { return at.to_i64() }
+            hits = hits ^ (1u32 << bit)
+        }
+    }
+    -1
+}
+
+// Reprobe at the mismatch and its neighbor. This can reject an entire
+// periodic run (e.g. "abab..." lacks "bb") before the scalar fallback.
+priv fn dense_search(s: [u8], p: [u8], failed: u64, reverse: bool, start: u64) -> i64 {
+    let m = p.len()
+    let starts = s.len() - m + 1
+    let pos = start
+    if starts - start >= 128 {
+        let diff = std.bytes.common_prefix_len(s[failed..failed + m], p)
+        let a = if diff == 0 { 0 } else { diff - 1 }
+        let lo = if reverse { 0 } else { start }
+        let hi = if reverse { starts - start } else { starts }
+        pos += skip_groups(s[a + lo..a + hi], s[a + lo + 1..a + hi + 1], p[a], p[a + 1], reverse)
+    }
+    two_way(s, p, reverse, pos)
+}
+
+// The Two-Way fallback uses virtual reversed slices. Factorization is lazy
+// so the normal pair-filter path pays no preprocessing cost for it.
+@inline
+priv fn probe(s: [u8], i: u64, reverse: bool) -> u8 {
+    if reverse { s[s.len() - 1 - i] } else { s[i] }
+}
+
+// Maximal suffix in one lexical order and its local period.
+priv fn suffix(p: [u8], reverse: bool, less: bool) -> (u64, u64) {
+    let best: u64 = 0
+    let candidate: u64 = 1
+    let period: u64 = 1
+    let k: u64 = 0
+    while candidate + k < p.len() {
+        let a = probe(p, best + k, reverse)
+        let b = probe(p, candidate + k, reverse)
+        if a == b {
+            k += 1
+            if k == period { candidate += period; k = 0 }
+        } else if (a < b) == less {
+            best = candidate
+            candidate += 1
+            k = 0
+            period = 1
+        } else {
+            candidate += k + 1
+            k = 0
+            period = candidate - best
+        }
+    }
+    (best, period)
+}
+
+priv fn two_way(s: [u8], p: [u8], reverse: bool, start: u64) -> i64 {
+    let (a, pa) = suffix(p, reverse, false)
+    let (b, pb) = suffix(p, reverse, true)
+    let cut = std.num.max(a, b)
+    let period = if a > b { pa } else { pb }
+    let m = p.len()
+    let periodic = period <= m - cut
+    if periodic {
+        for j in 0..cut {
+            if probe(p, j, reverse) != probe(p, j + period, reverse) {
+                periodic = false
+                break
+            }
+        }
+    }
+    if !periodic { period = std.num.max(cut, m - cut) }
+    let memory: u64 = 0
+    let pos = start
+    while pos <= s.len() - m {
+        let j = std.num.max(cut, memory)
+        while j < m && probe(p, j, reverse) == probe(s, pos + j, reverse) { j += 1 }
+        if j < m {
+            pos += j - cut + 1
+            memory = 0
+            continue
+        }
+        j = cut
+        while j > memory && probe(p, j - 1, reverse) == probe(s, pos + j - 1, reverse) { j -= 1 }
+        if j <= memory {
+            return if reverse { (s.len() - m - pos).to_i64() } else { pos.to_i64() }
+        }
+        pos += period
+        memory = if periodic { m - period } else { 0 }
+    }
+    -1
+}

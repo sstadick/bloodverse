@@ -1,0 +1,151 @@
+namespace cramcodecs
+
+// FQZComp version 5. Tables describe how decoded qualities, position,
+// selector and quality changes contribute to the next context.
+priv struct Param {
+    priv start: u64
+    priv flags: u8
+    priv maximum: u64
+    priv shift: u32
+    priv qloc: u32
+    priv sloc: u32
+    priv mask: u32
+    priv map: [u8; 256] = [255; 256]
+    priv qual: [u16; 256] = [0; 256]
+    priv pos: [u16; 1024] = [0; 1024]
+    priv changes: [u16; 256] = [0; 256]
+}
+
+priv fn fq_array(mut s: Stream, mut dst: [u16], shift: u16) fails { Error } {
+    let runs: [u8; 1024] = [0; 1024]
+    let used: u64 = 0
+    let total: u64 = 0
+    while total < dst.len() {
+        let x = byte(mut s)?
+        let count: u64 = 1
+        if used > 0 && runs[used - 1] == x { count += byte(mut s)?.to_u64() }
+        if count > 1024 - used { fail Error.Invalid }
+        for i in 0..count { runs[used + i] = x }
+        used += count
+        total += x.to_u64() * count
+    }
+    let at: u64 = 0
+    let value: u16 = 0
+    for i in 0..used {
+        let n = std.num.min(runs[i].to_u64(), dst.len() - at)
+        for j in 0..n { dst[at + j] = value << shift }
+        at += n
+        if runs[i] < 255 { value += 1 }
+    }
+}
+
+priv fn param(mut s: Stream) -> Param fails { Error } {
+    let at = take(mut s, 7)?
+    let fields = s.data[at..at + 7]
+    let quality = fields[4]
+    let location = fields[5]
+    let position = fields[6]
+    let bits = (quality >> 4).to_u32()
+    let p = Param { start: std.bytes.load_u16_le(fields, 0).to_u64(), flags: fields[2],
+        maximum: fields[3].to_u64(), shift: (quality & 15).to_u32(),
+        qloc: (location >> 4).to_u32(), sloc: (location & 15).to_u32(), mask: (1u32 << bits) - 1 }
+    if (p.flags & 16) != 0 {
+        for i in 0..p.maximum { p.map[i] = byte(mut s)? }
+    } else {
+        for i in 0..256 { p.map[i] = i.to_u8() }
+    }
+    if bits > 0 && (p.flags & 128) != 0 { fq_array(mut s, mut p.qual, 0)? }
+    else { for i in 0..256 { p.qual[i] = i.to_u16() } }
+    if (p.flags & 32) != 0 { fq_array(mut s, mut p.pos, (position >> 4).to_u16())? }
+    if (p.flags & 64) != 0 { fq_array(mut s, mut p.changes, (position & 15).to_u16())? }
+    p
+}
+
+@derive(Copy)
+priv struct Reverse { priv at: u64, priv len: u64 }
+
+priv fn fqz(mut d: Decoder, data: [u8], mut dst: [u8]) fails { Error } {
+    let s = Stream { data }
+    if uint7(mut s)? != dst.len() { fail Error.Invalid }
+    if byte(mut s)? != 5 { fail Error.Unsupported }
+    let flags = byte(mut s)?
+    let count = if (flags & 1) != 0 { byte(mut s)?.to_u64() } else { 1u64 }
+    if count == 0 { fail Error.Invalid }
+    let max_selector = if count > 1 { count } else { 0u64 }
+    let selectors: [u16; 256] = [0; 256]
+    if (flags & 2) != 0 {
+        max_selector = byte(mut s)?.to_u64()
+        fq_array(mut s, mut selectors, 0)?
+    }
+    let params = Vec.with_capacity<Param>(count)
+    let n: u64 = 1
+    for i in 0..count {
+        let p = param(mut s)?
+        if (p.flags & 8) != 0 && max_selector == 0 { fail Error.Invalid }
+        n = std.num.max(n, p.maximum + 1)
+        params.push(move p)
+    }
+    if dst.len() == 0 { return }
+    let r = range_decoder(data[s.at..])?
+    d.models.clear()
+    let lengths: [u64; 4] = [0; 4]
+    for i in 0..4 { lengths[i] = add_model(mut d.models, 256) }
+    let reverse = add_model(mut d.models, 2)
+    let duplicate = add_model(mut d.models, 2)
+    let select = add_model(mut d.models, max_selector + 1)
+    if d.contexts.len() == 0 { d.contexts = std.buf.filled<u32>(65536, 0) } else { d.contexts.fill(0) }
+    let backwards: Vec<Reverse> = []
+    let first = params[0]
+    let len: u64 = 0
+    let at: u64 = 0
+    while at < dst.len() {
+        let sel = if (first.flags & 8) != 0 { read_symbol(mut r, mut d.models, select, max_selector + 1)? } else { 0u64 }
+        let which = if (flags & 2) != 0 { selectors[sel].to_u64() } else { sel }
+        if which >= count { fail Error.Invalid }
+        let p = params[which]
+        if len == 0 || (p.flags & 4) == 0 {
+            len = 0
+            for j in 0..4 { len |= read_symbol(mut r, mut d.models, lengths[j], 256)? << (8 * j) }
+        }
+        if len == 0 || len > dst.len() - at { fail Error.Invalid }
+        if (flags & 4) != 0 && read_symbol(mut r, mut d.models, reverse, 2)? != 0 {
+            backwards.push(Reverse { at, len })
+        }
+        if (p.flags & 2) != 0 && read_symbol(mut r, mut d.models, duplicate, 2)? != 0 {
+            if len > at { fail Error.Invalid }
+            std.slice.copy_within(mut dst, at, at - len, len)
+            at += len
+            continue
+        }
+        let ctx = p.start
+        let history: u32 = 0
+        let prev: u64 = 0
+        let delta: u64 = 0
+        for i in 0..len {
+            let model = d.contexts.get(ctx).to_u64()
+            if model == 0 {
+                model = add_model(mut d.models, n)
+                d.contexts.set(ctx, model.to_u32())
+            }
+            let q = read_symbol(mut r, mut d.models, model, n)?
+            dst[at + i] = first.map[q]
+            history = (history << first.shift).wrapping_add(first.qual[q].to_u32())
+            ctx = (((history & first.mask) << first.qloc).to_u64() +
+                first.pos[std.num.min(len - i, 1023)].to_u64() + first.changes[std.num.min(delta, 255)].to_u64() +
+                (sel << first.sloc.to_u64())) & 65535
+            if prev != q { delta += 1 }
+            prev = q
+        }
+        at += len
+    }
+    // Duplicates refer to the stored orientation before reversal.
+    for span in backwards {
+        for i in 0..span.len / 2 {
+            let a = span.at + i
+            let b = span.at + span.len - 1 - i
+            let tmp = dst[a]
+            dst[a] = dst[b]
+            dst[b] = tmp
+        }
+    }
+}

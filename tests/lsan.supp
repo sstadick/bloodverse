@@ -1,0 +1,6 @@
+# Blood v0.0.19 retains the shared task queues until process exit.
+# Limit these suppressions to the two runtime queue initialization frames.
+leak:std.rt.pool_start_init_body
+leak:std.rt.pool_init_slot_with
+# The worker pool can exit mid-sample in its Linux telemetry thread.
+leak:std.sys.telemetry_sample_linux

@@ -1,0 +1,327 @@
+namespace benchmarks
+
+// Black-box both the slice start and the result to keep invariant work
+// inside the loop. Only read the clock at batch boundaries.
+@inline(always)
+priv fn time_batch(s: [u8], reps: u64, f: |[u8]| -> u64) -> u64 {
+    let begin = std.perf.now_ns()
+    for i in 0..reps {
+        let _ = f(s[std.u64.black_box(0)..]).black_box()
+    }
+    std.perf.now_ns() - begin
+}
+
+priv fn pair(
+    name: str, s: [u8], ours: |[u8]| -> u64, stock: |[u8]| -> u64
+) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let check = ours(s)
+    assert check == stock(s)
+    let reps: u64 = 1
+    while time_batch(s, reps, ours) < 2000000 && time_batch(s, reps, stock) < 2000000 {
+        reps *= 2
+    }
+    let a: Vec<u64> = []
+    let b: Vec<u64> = []
+    for i in 0..11 {
+        if i % 2 == 0 {
+            a.push(time_batch(s, reps, ours))
+            b.push(time_batch(s, reps, stock))
+        } else {
+            b.push(time_batch(s, reps, stock))
+            a.push(time_batch(s, reps, ours))
+        }
+    }
+    a.sort()
+    b.sort()
+    let bytes = s.len()
+    let us = a[5]
+    let them = b[5]
+    std.sys.Stdio.write_out("$name\t$bytes\t$reps\t$us\t$them\t$check\n")?
+}
+
+priv fn byte_pair(name: str, s: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    pair(name, s,
+        { d => (bstr.find_byte(d, '\n') + 1).to_u64() },
+        { d =>
+            let at = std.bytes.find_byte(d, 0, d.len(), '\n')
+            if at == d.len() { 0 } else { at + 1 }
+        })?
+}
+
+priv fn reverse_byte_pair(name: str, s: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    pair(name, s,
+        { d => (bstr.rfind_byte(d, '\n') + 1).to_u64() },
+        { d => if std.bytes.rfind_byte(d, '\n') is .Some(at) { at + 1 } else { 0 } })?
+}
+
+priv fn delimiter_pairs(two: str, three: str, s: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    pair(two, s,
+        { d => (bstr.memchr2('\r', '\n', d) + 1).to_u64() },
+        { d =>
+            let at = std.bytes.find_byte2(d, 0, d.len(), '\r', '\n')
+            if at == d.len() { 0 } else { at + 1 }
+        })?
+    pair(three, s,
+        { d => (bstr.memchr3('\t', '\r', '\n', d) + 1).to_u64() },
+        { d =>
+            let at = std.bytes.find_byte3(d, 0, d.len(), '\t', '\r', '\n')
+            if at == d.len() { 0 } else { at + 1 }
+        })?
+}
+
+priv fn reverse_pattern_pair(name: str, s: [u8], p: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    pair(name, s,
+        { d => (bstr.rfind(d, p[std.u64.black_box(0)..]) + 1).to_u64() },
+        { d =>
+            if std.bytes.rfind(d, p[std.u64.black_box(0)..]) is .Some(at) { at + 1 } else { 0 }
+        })?
+}
+
+priv fn pattern_pair(name: str, s: [u8], p: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    pair(name, s,
+        { d => (bstr.find(d, p[std.u64.black_box(0)..]) + 1).to_u64() },
+        { d =>
+            let at = std.bytes.find(d, 0, d.len(), p[std.u64.black_box(0)..])
+            if at == d.len() { 0 } else { at + 1 }
+        })?
+}
+
+priv fn set_pair(name: str, s: [u8], set: [u8], invert: bool)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    pair(name, s, { d =>
+        let p = set[std.u64.black_box(0)..]
+        let at = if invert { bstr.find_not_byteset(d, p) } else { bstr.find_byteset(d, p) }
+        (at + 1).to_u64()
+    }, { d =>
+        let p = std.bytes.ByteSet.of(set[std.u64.black_box(0)..])
+        let hit = if invert { p.find_first_not(d, 0) } else { p.find_first(d, 0) }
+        if hit is .Some(at) { at + 1 } else { 0 }
+    })?
+}
+
+priv fn scalar_pair(name: str, s: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    pair(name, s, { d =>
+        let total: u64 = 0
+        let it = bstr.chars(d)
+        while it.next() is .Some(c) { total += c.to_u64() }
+        total
+    }, { d =>
+        let total: u64 = 0
+        let i: u64 = 0
+        while i < d.len() {
+            try {
+                let decoded = std.bytes.decode_utf8_at(d, i)?
+                let cp: u32 = decoded.c
+                total += cp.to_u64()
+                i += decoded.len
+            } catch {
+                std.Malformed { at } => {
+                    total += 0xfffd
+                    i = std.num.max(at, i + 1)
+                }
+            }
+        }
+        total
+    })?
+}
+
+priv fn std_lines(d: [u8]) -> u64 {
+    let pos: u64 = 0
+    let sum: u64 = 0
+    while pos < d.len() {
+        let start = pos
+        let end = std.bytes.next_line(d, mut pos)
+        sum += end - start + 3
+    }
+    sum
+}
+
+priv fn lines_pair(name: str, s: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    pair(name, s, { d =>
+        let it = bstr.lines(d)
+        let sum: u64 = 0
+        while it.next() is .Some(line) { sum += line.len() + 3 }
+        sum
+    }, std_lines)?
+}
+
+priv fn lossy_pair(name: str, s: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    assert bstr.to_str_lossy(s) == std.text.from_utf8_lossy(s)
+    pair(name, s, { d => bstr.to_str_lossy(d).len() }, { d => std.text.from_utf8_lossy(d).len() })?
+}
+
+// Both implementations select the same prevalidated ASCII string via
+// the black-boxed offset. The standard library requires a whole str.
+priv fn replace_pair(name: str, text: str, substitution: (str, str)) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let (from, to) = substitution
+    assert std.bytes.eq(bstr.replace(text, from, to), std.text.replace(text, from, to))
+    let inputs: Vec<str> = [text.clone(), text.clone()]
+    pair(name, text,
+        { d => bstr.replace(inputs[text.len() - d.len()], from, to).len() },
+        { d => std.text.replace(inputs[text.len() - d.len()], from, to).len() })?
+}
+
+priv fn decimal_pair(name: str, field: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    pair(name, field,
+        { d => bstr.parse_u64(d) ?? 0 },
+        { d =>
+            let at: u64 = 0
+            let value = std.bytes.parse_u64(d, 10, mut at) ?? 0
+            if at == d.len() { value } else { 0 }
+        })?
+}
+
+priv fn equality_pair(name: str, s: [u8], other: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    pair(name, s,
+        { d => if bstr.equal(d, other) { 1 } else { 0 } },
+        { d => if std.bytes.eq(d, other) { 1 } else { 0 } })?
+}
+
+@derive(Copy)
+priv struct Probe {
+    priv first: u64
+    priv end: u64
+    priv other_end: u64
+}
+
+@inline(always)
+priv fn compare_samples(data: [u8], other: [u8], samples: [Probe], eq: |[u8], [u8]| -> bool) -> u64 {
+    let matches: u64 = 0
+    for p in samples {
+        if eq(data[p.first..p.end], other[p.first..p.other_end]) { matches += 1 }
+    }
+    matches
+}
+
+// Pair fixed widths with varied lengths, alignments and mismatch locations.
+// Each timed call processes the entire precomputed list.
+priv fn variable_equality(name: str, width: u64, mismatches: bool)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let random = std.rand.seeded(13257)
+    let data = std.bytes.Bytes.zeroed(2048 * (width + 32))
+    let other = std.bytes.Bytes.zeroed(data.len())
+    let samples: Vec<Probe> = []
+    for i in 0..2048 {
+        let first = (width + 32) * i + random.below(31)
+        let end = first + random.below(width) + 1
+        let kind = if mismatches { random.below(4) } else { 0 }
+        if kind == 1 { other.set(first, 1) }
+        if kind == 2 { other.set(end - 1, 1) }
+        let other_end = if kind == 3 { end + 1 } else { end }
+        samples.push(Probe { first, end, other_end })
+    }
+    pair(name, data,
+        { d => compare_samples(d, other, samples, { a, b => bstr.equal(a, b) }) },
+        { d => compare_samples(d, other, samples, { a, b => std.bytes.eq(a, b) }) })?
+}
+
+priv fn run() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("workload\tbytes\treps\tbstr_ns\tstd_ns\tcheck\n")?
+    let buf = std.bytes.Bytes.zeroed(65536)
+    let other = std.bytes.Bytes.zeroed(65536)
+    equality_pair("equal-11", buf.view_range(0, 11), other.view_range(0, 11))?
+    equality_pair("equal-256", buf.view_range(0, 256), other.view_range(0, 256))?
+    equality_pair("equal-64k", buf, other)?
+    other.set(0, 1)
+    equality_pair("differ-early", buf, other)?
+    other.set(0, 0)
+    other.set(32768, 1)
+    equality_pair("differ-middle", buf, other)?
+    other.set(32768, 0)
+    other.set(65535, 1)
+    equality_pair("differ-late", buf, other)?
+    variable_equality("equal-var-16", 16, false)?
+    variable_equality("equal-var-64", 64, false)?
+    variable_equality("equal-var-256", 256, false)?
+    variable_equality("mixed-var-16", 16, true)?
+    variable_equality("mixed-var-64", 64, true)?
+    variable_equality("mixed-var-256", 256, true)?
+    byte_pair("byte-11", buf.view_range(0, 11))?
+    byte_pair("byte-24", buf.view_range(0, 24))?
+    byte_pair("byte-96", buf.view_range(0, 96))?
+    byte_pair("byte-miss", buf)?
+    reverse_byte_pair("rbyte-11", buf.view_range(0, 11))?
+    reverse_byte_pair("rbyte-24", buf.view_range(0, 24))?
+    reverse_byte_pair("rbyte-96", buf.view_range(0, 96))?
+    reverse_byte_pair("rbyte-miss", buf)?
+    delimiter_pairs("two-11", "three-11", buf.view_range(0, 11))?
+    delimiter_pairs("two-24", "three-24", buf.view_range(0, 24))?
+    delimiter_pairs("two-96", "three-96", buf.view_range(0, 96))?
+    delimiter_pairs("two-miss", "three-miss", buf)?
+    buf.set(7, '\n')
+    byte_pair("byte-early", buf)?
+    reverse_byte_pair("rbyte-start", buf)?
+    delimiter_pairs("two-early", "three-early", buf)?
+    buf.set(7, 0)
+    buf.set(65535, '\n')
+    byte_pair("byte-late", buf)?
+    reverse_byte_pair("rbyte-end", buf)?
+    delimiter_pairs("two-late", "three-late", buf)?
+    write_pairs()?
+    field_cases()?
+    name_cases()?
+    decimal_pair("decimal-1", "7")?
+    decimal_pair("decimal-2", "87")?
+    decimal_pair("decimal-6", "471231")?
+    decimal_pair("decimal-8", "81320947")?
+    decimal_pair("decimal-9", "123456789")?
+    decimal_pair("decimal-20", "18446744073709551615")?
+    let short = bstr.repeatn("chr1\t123\t124\t10\n", 4096)
+    let long = bstr.repeatn("An arbitrary line with separators and enough text to cross a vector boundary.\r\n", 1024)
+    lines_pair("lines-short", short)?
+    lines_pair("lines-long", long)?
+    let text = bstr.repeatn("The quick brown fox jumps over the lazy dog. Byte strings keep arbitrary data.\n", 1024)
+    pattern_pair("tiny-hit", "GET /api/items HTTP/1.1", "items")?
+    pattern_pair("pattern-miss", text, "needle")?
+    pattern_pair("find-crlf", text, "\r\n")?
+    pattern_pair("find-tab3", text, "\t42")?
+    pattern_pair("find-word4", text, "last")?
+    reverse_pattern_pair("rfind-crlf", text, "\r\n")?
+    reverse_pattern_pair("rfind-tab3", text, "\t42")?
+    reverse_pattern_pair("rfind-word4", text, "last")?
+    reverse_pattern_pair("rpattern-miss", text, "needle")?
+    reverse_pattern_pair("rpattern-hit", text, "strings")?
+    text.push_str("unique-needle")
+    pattern_pair("pattern-end", text, "unique-needle")?
+    let dense = bstr.repeatn("ab", 32768)
+    pattern_pair("dense-pairs", dense, "abababababababababababababababbababab")?
+    let all = std.bytes.Bytes.new()
+    for i in 0..256 { all.push_byte(i.to_u8()) }
+    let binary = bstr.repeatn(all, 256)
+    let long_pattern = text.view_range(13, 2061)
+    pattern_pair("long-pattern", binary, long_pattern)?
+    set_pair("set-tiny", "GET /api/items HTTP/1.1", "\t\n\r", false)?
+    set_pair("set-delimiters", dense, "\t\n\r\"", false)?
+    set_pair("set-six", dense, " \t\n\r\x0b\x0c", false)?
+    set_pair("set-range", dense, all.view_range(0, 64), false)?
+    set_pair("set-binary", binary, all.view_range(100, 180), false)?
+    set_pair("set-full", binary, all, true)?
+    let mixed = bstr.repeatn("café=雪\tBlau=🦆　β\n", 4096)
+    let broken = bstr.repeatn(b"Name=\xff\x00\x80\tkey=\xe2\x82!\r\n", 4096)
+    scalar_pair("chars-ascii", short)?
+    scalar_pair("chars-mixed", mixed)?
+    scalar_pair("chars-malformed", broken)?
+    lossy_pair("lossy-ascii", short)?
+    lossy_pair("lossy-mixed", mixed)?
+    lossy_pair("lossy-malformed", broken)?
+    let assignments = bstr.repeatn("Name=Jai\tCount=42\r\n", 4096).into_str_lossy()
+    let sparse_text = bstr.repeatn("no delimiters   ", 512)
+    sparse_text.push_byte('=')
+    let sparse = bstr.repeatn(sparse_text, 10).into_str_lossy()
+    replace_pair("replace-one", assignments, ("=", ":"))?
+    replace_pair("replace-delete", assignments, ("=", ""))?
+    replace_pair("replace-grow", assignments, ("=", " = "))?
+    replace_pair("replace-sparse", sparse, ("=", " = "))?
+    replace_pair("replace-miss", assignments, ("|", " = "))?
+    replace_pair("replace-pair", assignments, ("\r\n", "\n"))?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let args = std.os.args()
+            if args.is_empty() { run()? } else { direct_run(args)? }
+            0
+        } catch { std.sys.IoError { .. } => 1 }
+    }
+}

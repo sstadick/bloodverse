@@ -1,0 +1,104 @@
+namespace cramcodecs
+
+// Adaptive range decoder shared by the arithmetic and FQZ block formats.
+// Each model starts with its total followed by n symbol/frequency pairs.
+@derive(Copy)
+priv struct Range {
+    priv input: Stream
+    priv span: u32 = 4294967295
+    priv code: u32 = 0
+}
+
+priv fn range_decoder(input: [u8]) -> Range fails { Error } {
+    let r = Range { input: Stream { data: input } }
+    for i in 0..5 { r.code = (r.code << 8) | byte(mut r.input)?.to_u32() }
+    r
+}
+
+priv fn add_model(mut arena: Vec<u32>, n: u64) -> u64 {
+    let at = arena.len()
+    arena.reserve(n + 1)
+    arena.push(n.to_u32())
+    for i in 0..n { arena.push((i.to_u32() << 16) | 1) }
+    at
+}
+
+priv fn rescale(mut arena: Vec<u32>, base: u64, n: u64) {
+    let total: u32 = 0
+    for i in base + 1..base + 1 + n {
+        let x = arena[i]
+        let frequency = ((x & 65535) + 1) >> 1
+        arena[i] = (x & 4294901760) | frequency
+        total += frequency
+    }
+    arena[base] = total
+}
+
+@overflow(wrap)
+priv fn read_symbol(mut r: Range, mut arena: Vec<u32>, base: u64, n: u64) -> u64 fails { Error } {
+    let total = arena[base]
+    if total == 0 || total > r.span { fail Error.Invalid }
+    let unit = r.span / total
+    let target = r.code / unit
+    if target >= total { fail Error.Invalid }
+    let at = base + 1
+    let cumulative: u32 = 0
+    let end = at + n
+    while at < end {
+        let next = cumulative + (arena[at] & 65535)
+        if next > target { break }
+        cumulative = next
+        at += 1
+    }
+    if at == end { fail Error.Invalid }
+    let entry = arena[at]
+    r.code -= cumulative * unit
+    r.span = unit * (entry & 65535)
+    while r.span < 16777216 {
+        r.code = (r.code << 8) | byte(mut r.input)?.to_u32()
+        r.span <<= 8
+    }
+    arena[at] = entry + 16
+    arena[base] = total + 16
+    if total + 16 > 65519 { rescale(mut arena, base, n) }
+    if at > base + 1 && (arena[at] & 65535) > (arena[at - 1] & 65535) {
+        arena.swap(at, at - 1)
+    }
+    (entry >> 16).to_u64()
+}
+
+priv fn arith(mut d: Decoder, mut s: Stream, flags: u8, mut dst: [u8]) needs { External } fails { Error } {
+    if (flags & 4) != 0 { legacy(2, s.data[s.at..], mut dst)?; return }
+    if dst.len() == 0 { return }
+    let n = byte(mut s)?.to_u64()
+    if n == 0 { n = 256 }
+    let conditional = (flags & 3) == 1
+    let runs = (flags & 64) != 0
+    let r = range_decoder(s.data[s.at..])?
+    d.models.clear()
+    let count = if conditional { n } else { 1u64 }
+    for i in 0..count { let _ = add_model(mut d.models, n) }
+    let run_at = d.models.len()
+    if runs {
+        for i in 0..258 { let _ = add_model(mut d.models, 4) }
+    }
+    let context: u64 = 0
+    let at: u64 = 0
+    while at < dst.len() {
+        let sym = read_symbol(mut r, mut d.models, context * (n + 1), n)?
+        if conditional { context = sym }
+        dst[at] = sym.to_u8()
+        at += 1
+        if runs {
+            let model = sym
+            loop {
+                let part = read_symbol(mut r, mut d.models, run_at + model * 5, 4)?
+                if part > dst.len() - at { fail Error.Invalid }
+                for i in 0..part { dst[at + i] = sym.to_u8() }
+                at += part
+                if part != 3 { break }
+                model = if model == sym { 256 } else { 257 }
+            }
+        }
+    }
+}

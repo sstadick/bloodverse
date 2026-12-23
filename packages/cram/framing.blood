@@ -1,0 +1,121 @@
+namespace cram
+
+// ITF8 ends a five-byte integer with the low nibble in its own byte.
+// Treat signed fields as u32 bit patterns, including the -1 and -2 IDs.
+@inline
+priv fn put_itf8(mut out: Vec<u8>, v: u32) {
+    if v < 128 {
+        out.push(v.to_u8())
+    } else if v < 16384 {
+        out.push_u16_be(0x8000 | v.to_u16())
+    } else if v < 2097152 {
+        out.push(0xc0 | (v >> 16).to_u8())
+        out.push_u16_be(v.to_u16())
+    } else if v < 268435456 {
+        out.push_u32_be(0xe0000000 | v)
+    } else {
+        out.push_u32_be(0xf0000000 | (v >> 4))
+        out.push((v & 15).to_u8())
+    }
+}
+
+priv fn put_ltf8(mut out: Vec<u8>, v: u64) {
+    let extra: u64 = 0
+    while extra < 8 && v >= (1u64 << (7 * (extra + 1))) { extra += 1 }
+    let first = if extra == 8 { 255u64 } else { (255u64 << (8 - extra)) | (v >> (8 * extra)) }
+    out.push(first.to_u8())
+    while extra != 0 {
+        extra -= 1
+        out.push((v >> (8 * extra)).to_u8())
+    }
+}
+
+@inline
+priv fn put_array(mut out: Vec<u8>, data: [u8]) {
+    put_itf8(mut out, data.len().to_u32())
+    out.push_bytes(data)
+}
+
+// One reusable buffer for a container. The leading byte count and landmark
+// depend on the final compressed sizes, so a stream need never seek.
+priv struct Frame {
+    priv codec: deflate.Compressor
+    priv gzip: bool
+    priv compressed: Vec<u8>
+    priv body: Vec<u8>
+    priv header: Vec<u8>
+    priv blocks: u32 = 0
+}
+
+priv fn block(mut f: Frame, kind: u8, id: u8, raw: [u8]) fails { Error } {
+    let start = f.body.len()
+    let n = raw.len()
+    if n > MAX_DATA { fail Error.Limit }
+    let gzip = false
+    if f.gzip && n >= 64 && (kind == 0 || kind == 4) {
+        f.compressed.clear()
+        gzip = f.codec.compress(.Gzip, raw, mut f.compressed) < n
+    }
+    f.body.push(if gzip { 1u8 } else { 0u8 })
+    f.body.push(kind)
+    f.body.push(id)
+    put_itf8(mut f.body, (if gzip { f.compressed.len() } else { n }).to_u32())
+    put_itf8(mut f.body, n.to_u32())
+    if gzip { f.body.push_bytes(f.compressed) } else { f.body.push_bytes(raw) }
+    if f.body.len() + 4 > MAX_DATA { fail Error.Limit }
+    let hash = deflate.crc32(0, f.body.view_of()[start..])
+    f.body.push_u32_le(hash)
+    f.blocks += 1
+}
+
+priv fn emit(mut f: Frame, mut out: io.Writer, tid: i32, start: u32,
+    records: u32, counter: u64, bases: u64, landmark: u64)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    f.header.clear()
+    f.header.push_u32_le(f.body.len().to_u32())
+    put_itf8(mut f.header, tid.to_u32())
+    put_itf8(mut f.header, start)
+    put_itf8(mut f.header, 0)
+    put_itf8(mut f.header, records)
+    put_ltf8(mut f.header, counter)
+    put_ltf8(mut f.header, bases)
+    put_itf8(mut f.header, f.blocks)
+    if landmark == NONE {
+        f.header.push(0)
+    } else {
+        f.header.push(1)
+        put_itf8(mut f.header, landmark.to_u32())
+    }
+    let crc = deflate.crc32(0, f.header)
+    f.header.push_u32_le(crc)
+    out.write(f.header)?
+    out.write(f.body)?
+    f.blocks = 0
+    f.body.clear()
+}
+
+priv fn definition(mut f: Frame, mut out: io.Writer, h: seqair.Header, minor: u8)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    let text: Vec<u8> = []
+    h.format_sam(mut text) catch { _ => fail Error.Invalid }
+    if text.len() > MAX_RECORD { fail Error.Limit }
+    let data: Vec<u8> = []
+    data.push_u32_le(text.len().to_u32())
+    data.push_bytes(text)
+    block(mut f, 0, 0, data)?
+    let signature: [u8; 26] = [0; 26]
+    signature[0] = 'C'
+    signature[1] = 'R'
+    signature[2] = 'A'
+    signature[3] = 'M'
+    signature[4] = 3
+    signature[5] = minor
+    out.write(signature)?
+    emit(mut f, mut out, -1, 0, 0, 0, 0, NONE)?
+}
+
+priv fn end_marker(mut f: Frame, mut out: io.Writer)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    block(mut f, 1, 0, b"\x01\x00\x01\x00\x01\x00")?
+    emit(mut f, mut out, -1, 0x454f46, 0, 0, 0, NONE)?
+}

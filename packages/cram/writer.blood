@@ -1,0 +1,129 @@
+namespace cram
+
+/// Limits for reference-free CRAM 3 output. Minor version 0 or 1 selects
+/// CRAM 3.0 or 3.1. Level 0 emits raw blocks. Levels 1 through 9 keep
+/// gzip blocks only when smaller. Sizes bound payloads, not total memory.
+@derive(Copy)
+pub struct WriterOptions {
+    pub minor: u8 = 1
+    pub level: u8 = 6
+    pub records_per_slice: u32 = 10000
+    pub max_record_bytes: u64 = 16777216
+    pub max_slice_bytes: u64 = 67108864
+}
+
+priv struct Encoder {
+    priv options: WriterOptions
+    priv refs: u64
+    priv frame: Frame
+    priv slice: OutputSlice
+}
+
+/// Streaming, reference-free CRAM 3 writer. Each container holds one
+/// multi-reference slice. A failed write or flush prevents a final EOF
+/// marker and prevents an atomic destination from being committed.
+pub linear struct Writer {
+    priv output: io.Writer
+    priv encoder: Encoder
+    priv payload: Vec<u8>
+    priv failed: bool = false
+}
+
+priv fn validate_options(options: WriterOptions) fails { Error } {
+    if options.minor > 1 || options.level > 9 || options.records_per_slice == 0 ||
+        options.records_per_slice > 2147483647 || options.max_record_bytes == 0 ||
+        options.max_record_bytes > MAX_RECORD || options.max_record_bytes > options.max_slice_bytes ||
+        options.max_slice_bytes > MAX_DATA { fail Error.Invalid }
+}
+
+priv fn encoder(h: seqair.Header, options: WriterOptions) -> Encoder fails { Error } {
+    validate_options(options)?
+    let codec = deflate.Compressor.new(options.level) catch { _ => fail Error.Invalid }
+    let frame = Frame { codec, gzip: options.level != 0, compressed: [], body: [], header: [] }
+    Encoder { options, refs: h.len(), frame, slice: output_slice() }
+}
+
+/// Consume a buffered stream and write its file definition and SAM header.
+/// Pass io.Writer.atomic for a staged destination. All records must use h.
+pub fn Writer.new(move output: io.Writer, h: seqair.Header, options: WriterOptions = WriterOptions {}) -> Writer
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    let state = encoder(h, options) catch { e => { output.abort(); fail e } }
+    definition(mut state.frame, mut output, h, options.minor) catch { e => { output.abort(); fail e } }
+    Writer { output, encoder: state, payload: [] }
+}
+
+/// Validate the options, then create or truncate a file for CRAM output.
+pub fn Writer.create(path: str, h: seqair.Header, options: WriterOptions = WriterOptions {}) -> Writer
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    validate_options(options)?
+    Writer.new(io.Writer.create(path)?, h, options)?
+}
+
+priv fn seal(mut enc: Encoder, mut out: io.Writer) needs { std.sys.Fs, std.sys.Stdio }
+    fails { Error, std.sys.IoError } {
+    if enc.slice.count == 0 { return }
+    let landmark = slice_blocks(mut enc.slice, mut enc.frame)?
+    emit(mut enc.frame, mut out, -2, 0, enc.slice.count, enc.slice.counter, enc.slice.bases, landmark)?
+    next_slice(mut enc.slice)
+}
+
+priv fn append_record(mut enc: Encoder, mut out: io.Writer, r: seqair.Record)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    let info = layout(r, enc.refs, enc.options)?
+    if enc.slice.count >= enc.options.records_per_slice ||
+        info.budget > enc.options.max_slice_bytes - enc.slice.pending { seal(mut enc, mut out)? }
+    if enc.slice.counter + enc.slice.count.to_u64() >= 9223372036854775807 { fail Error.Limit }
+    put_record(mut enc.slice, r, info)?
+}
+
+/// Append a borrowed record. All fields can be reused on return. CIGAR
+/// '=' and 'X' normalize to 'M' and adjacent equal operations coalesce.
+pub fn Writer.write(mut w: Writer, r: seqair.Record)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    if w.failed { fail Error.Invalid }
+    w.failed = true
+    append_record(mut w.encoder, mut w.output, r)?
+    w.failed = false
+}
+
+/// Append caller-owned alignment fields using reusable BAM scratch storage.
+pub fn Writer.write_alignment(mut w: Writer, a: seqair.Alignment)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    if w.failed { fail Error.Invalid }
+    w.failed = true
+    let limit = w.encoder.options.max_record_bytes
+    if a.name.len() > limit || a.sequence.len() > limit || a.cigar.len() > limit / 4 ||
+        a.aux.len() > limit { fail Error.Limit }
+    let r = seqair.encode(a, w.encoder.refs, mut w.payload) catch { _ => fail Error.Invalid }
+    append_record(mut w.encoder, mut w.output, r)?
+    w.failed = false
+}
+
+/// Finish any pending slice and flush buffered output without closing it.
+pub fn Writer.flush(mut w: Writer) needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    if w.failed { fail Error.Invalid }
+    w.failed = true
+    seal(mut w.encoder, mut w.output)?
+    w.output.flush()?
+    w.failed = false
+}
+
+/// Discard pending data, abort the underlying writer and release its buffers.
+pub fn Writer.abort(move w: Writer) needs { std.sys.Fs } {
+    let Writer { output, encoder: _, payload: _, failed: _ } = move w
+    output.abort()
+}
+
+/// Finish the final container, append the CRAM EOF, then close or commit
+/// the underlying writer. Always check the result.
+pub fn Writer.close(move w: Writer) needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    if w.failed { w.abort(); fail Error.Invalid }
+    try {
+        seal(mut w.encoder, mut w.output)?
+        end_marker(mut w.encoder.frame, mut w.output)?
+    } catch {
+        e => { w.abort(); fail e }
+    }
+    let Writer { output, encoder: _, payload: _, failed: _ } = move w
+    output.close()?
+}

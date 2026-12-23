@@ -1,0 +1,54 @@
+namespace benchmarks
+
+// Measure a whole batch. Reuse both buffers and check every output byte
+// outside the timed region. Pass the black-boxed offset through to the
+// number slice so all calls must still inspect their input.
+priv fn write_pair(name: str, numbers: [u64]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let mine = std.bytes.Bytes.with_capacity(numbers.len() * 20)
+    let standard = std.bytes.Bytes.with_capacity(numbers.len() * 20)
+    for n in numbers {
+        bstr.push_u64(mut mine, n)
+        standard.push_u64(n)
+    }
+    assert std.bytes.eq(mine, standard)
+    let length = mine.len()
+    let data = std.bytes.Bytes.new()
+    data.push_bytes(standard)
+    pair(name, data, { d =>
+        mine.clear()
+        for n in numbers[length - d.len()..] { bstr.push_u64(mut mine, n) }
+        let _ = mine.view_of()[mine.len() >> 1].black_box()
+        mine.len()
+    }, { d =>
+        standard.clear()
+        for n in numbers[length - d.len()..] { standard.push_u64(n) }
+        let _ = standard.view_of()[standard.len() >> 1].black_box()
+        standard.len()
+    })?
+    assert std.bytes.eq(mine, data) && std.bytes.eq(standard, data)
+}
+
+priv fn write_pairs() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let mixed: Vec<u64> = []
+    let rng = std.rand.seeded(777)
+    let lower: u64 = 0
+    let upper: u64 = 10
+    for width in 1..21 {
+        let values: Vec<u64> = []
+        for i in 0..2048 {
+            let v = lower + rng.below(upper - lower)
+            if (i % 20) + 1 == width { mixed.push(v) }
+            values.push(v)
+        }
+        write_pair("write-$width", values)?
+        lower = upper
+        if upper <= std.u64.MAX / 10 { upper *= 10 } else { upper = std.u64.MAX }
+    }
+    for i in 0..mixed.len() {
+        let j = i + rng.below(mixed.len() - i)
+        let k = mixed[i]
+        mixed[i] = mixed[j]
+        mixed[j] = k
+    }
+    write_pair("write-mixed", mixed)?
+}

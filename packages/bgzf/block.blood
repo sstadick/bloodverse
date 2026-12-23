@@ -1,0 +1,82 @@
+namespace bgzf
+
+/// Maximum encoded or decoded BGZF block size, in bytes.
+pub const MAX_BLOCK: u64 = 65536
+
+/// Maximum payload the writer collects. Leaves space for a stored block,
+/// its framing and trailer even with incompressible data.
+pub const PAYLOAD: u64 = 65280
+
+/// Canonical empty gzip member marking a completed BGZF stream.
+pub const EOF_BLOCK: [u8; 28] = [
+    31, 139, 8, 4, 0, 0, 0, 0, 0, 255, 6, 0, 66, 67, 2, 0,
+    27, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0
+]
+
+priv const MAX_ADDRESS: u64 = 0xffffffffffff
+
+/// The block is invalid, incomplete or inconsistent with a requested virtual offset.
+@derive(Copy, Eq, Show)
+pub enum Error { Header, Size, Truncated, Corrupt, Checksum, InvalidOffset }
+
+/// Build a BGZF virtual offset from a compressed file address and byte
+/// position within the uncompressed block.
+pub fn virtual_offset(address: u64, within: u64) -> u64 fails { Error } {
+    if address > MAX_ADDRESS || within >= MAX_BLOCK { fail Error.InvalidOffset }
+    (address << 16) | within
+}
+
+/// Extract the byte address of the compressed block.
+pub fn block_address(offset: u64) -> u64 { offset >> 16 }
+
+/// Extract the offset in the uncompressed block.
+pub fn block_offset(offset: u64) -> u64 { offset & 65535 }
+
+// Parse the complete extra area. Unknown subfields may surround the BC
+// tag. Reject duplicate BC entries and subfields that overrun XLEN.
+priv fn block_length(header: [u8]) -> u64 fails { Error } {
+    let i: u64 = 12
+    let length: u64 = 0
+    while i < header.len() {
+        if header.len() - i < 4 { fail Error.Header }
+        let n = std.bytes.load_u16_le(header, i + 2).to_u64()
+        if n > header.len() - i - 4 { fail Error.Header }
+        if header[i] == 'B' && header[i + 1] == 'C' {
+            if length != 0 || n != 2 { fail Error.Header }
+            length = std.bytes.load_u16_le(header, i + 4).to_u64() + 1
+        }
+        i += n + 4
+    }
+    if length == 0 { fail Error.Header }
+    if length < header.len() + 10 { fail Error.Size }
+    length
+}
+
+priv fn decode_block(
+    mut codec: deflate.Decompressor, frame: [u8], header: u64, mut out: Vec<u8>
+) fails { Error } {
+    let trailer = frame.len() - 8
+    let expected = std.bytes.load_u32_le(frame, trailer + 4).to_u64()
+    if expected > MAX_BLOCK { fail Error.Size }
+    let base = out.len()
+    errdefer out.truncate(base)
+    // ISIZE gives a bounded allocation hint as well as the hard output limit.
+    let n = codec.decompress(.Raw, frame[header..trailer], expected, mut out, expected) catch {
+        deflate.Error.OutputTooLarge => fail Error.Size
+        _ => fail Error.Corrupt
+    }
+    if n != expected { fail Error.Size }
+    let actual = deflate.crc32(0, out.view_of()[base..])
+    if actual != std.bytes.load_u32_le(frame, trailer) { fail Error.Checksum }
+}
+
+priv fn encode_block(mut codec: deflate.Compressor, input: [u8], mut out: Vec<u8>) {
+    assert input.len() <= PAYLOAD
+    out.clear()
+    out.push_bytes(EOF_BLOCK[..18])
+    let _ = codec.compress(.Raw, input, mut out)
+    out.push_u32_le(deflate.crc32(0, input))
+    out.push_u32_le(input.len().to_u32())
+    assert out.len() <= MAX_BLOCK
+    out.put_u16_le(16, (out.len() - 1).to_u16())
+}

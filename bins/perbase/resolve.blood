@@ -1,0 +1,110 @@
+namespace perbase
+
+@derive(Copy, Eq)
+priv enum Priority { Original, BaseMap, MapBase, Equal }
+
+@derive(Copy, Eq)
+priv enum Tie { First, Iupac, Unknown }
+
+@derive(Copy)
+priv struct Strategy {
+    priv priority: Priority = .Original
+    priv tie: Tie = .First
+}
+
+priv fn strategy(value: str) -> Strategy fails { Problem } {
+    let name = bstr.to_ascii_lowercase(value)
+    if bstr.equal(name, "original") { return Strategy {} }
+    let priority: Priority = .Equal
+    let at: u64 = 0
+    if bstr.starts_with_str(name, "basequalmapqual") { priority = .BaseMap; at = 15 }
+    else if bstr.starts_with_str(name, "mapqualbasequal") { priority = .MapBase; at = 15 }
+    let tail = name.view_range(at, name.len())
+    if priority != .Equal && bstr.equal(tail, "firstinpair") { return Strategy { priority } }
+    if bstr.equal(tail, "iupac") { return Strategy { priority, tie: .Iupac } }
+    if bstr.equal(tail, "n") { return Strategy { priority, tie: .Unknown } }
+    fail Problem { message: "unknown mate-resolution-strategy" }
+}
+
+@derive(Copy)
+priv struct Info {
+    priv passed: bool
+    priv first: bool
+    priv mapq: u8
+    priv group: u32 = 4294967295
+    priv link: u32 = 4294967295
+}
+
+@inline
+priv fn mask(base: u8) -> u8 {
+    match base {
+        'A' => 1
+        'C' => 2
+        'G' => 4
+        'T' | 'U' => 8
+        _ => 15
+    }
+}
+
+// First preference by pass status, then MAPQ and the first-in-pair bit.
+// The first argument wins an exact tie, including two rejected records.
+@inline
+priv fn prefer_original(x: Info, y: Info) -> bool {
+    if x.passed != y.passed { return x.passed }
+    if !x.passed { return true }
+    if x.mapq != y.mapq { return x.mapq > y.mapq }
+    x.first || !y.first
+}
+
+// A pair of one-bit bases maps to the BAM/IUPAC alphabet by set union.
+// Unknown input contributes all four bits. Recommendations apply only
+// to the winning entry and are subject to its base-quality threshold.
+priv fn choose(a: pileup.Entry, b: pileup.Entry, x: Info, y: Info, mode: Strategy) -> (bool, u8) {
+    if mode.priority == .Original || a.qpos < 0 || b.qpos < 0 {
+        return (prefer_original(x, y), 0)
+    }
+    if x.passed != y.passed { return (x.passed, 0) }
+    if !x.passed { return (true, 0) }
+    if mode.priority != .Equal {
+        if mode.priority == .BaseMap && a.quality != b.quality { return (a.quality > b.quality, 0) }
+        if x.mapq != y.mapq { return (x.mapq > y.mapq, 0) }
+        if a.quality != b.quality { return (a.quality > b.quality, 0) }
+    }
+    if mode.tie == .First { return (x.first || !y.first, 0) }
+    let am = mask(a.base)
+    let bm = mask(b.base)
+    if am != bm && mode.tie == .Unknown { return (true, 'N') }
+    (true, b"=ACMGRSVTWYHKDBN"[(am | bm).to_u64()])
+}
+
+priv struct Counts { priv values: [u64; 17] = [0; 17] }
+
+@inline
+priv fn count(mut row: Counts, e: pileup.Entry, passed: bool, min_quality: u8,
+    recommended: u8, resolved: bool) {
+    if !passed { row.values[15] += 1; return }
+    if resolved { row.values[16] += 1 }
+    if e.op == .RefSkip { row.values[14] += 1; return }
+    row.values[0] += 1
+    if e.op == .Deletion { row.values[13] += 1; return }
+    let base = if e.quality < min_quality { 'N' } else if recommended != 0 { recommended } else { e.base }
+    let column: u64 = match base {
+        'A' => 1
+        'C' => 2
+        'G' => 3
+        'T' | 'U' => 4
+        _ => if recommended == 0 { 5 } else {
+            match base {
+                'R' => 6
+                'Y' => 7
+                'S' => 8
+                'W' => 9
+                'K' => 10
+                'M' => 11
+                _ => 5
+            }
+        }
+    }
+    row.values[column] += 1
+    if e.indel > 0 { row.values[12] += 1 }
+}

@@ -1,0 +1,125 @@
+namespace cram_example
+
+priv fn coordinate(arg: str) -> u32 fails { cram.Error } {
+    let value = bstr.parse_u64(arg) catch { _ => fail cram.Error.InvalidRegion }
+    if value > 4294967295 { fail cram.Error.InvalidRegion }
+    value.to_u32()
+}
+
+priv fn write_index(path: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, cramcodecs.External }
+    fails { std.sys.IoError, cram.Error, bgzf.Error } {
+    let dest = "$path.crai"
+    let permissions = io.sidecar_mode(path, dest)?
+    let data: Vec<u8> = []
+    cram.build_index(path, mut data)?
+    let stage = io.Writer.atomic(dest, permissions)?
+    let out = bgzf.Writer.new(move stage, 2) catch { _ => fail cram.Error.Invalid }
+    out.write(data) catch { e => { out.abort(); fail e } }
+    out.close()?
+}
+
+priv fn encode(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, cram.Error, seqair.Error, bgzf.Error } {
+    let options = cram.WriterOptions {}
+    if args.len() >= 3 {
+        let level = coordinate(args[2])?
+        if level > 9 { fail cram.Error.InvalidRegion }
+        options.level = level.to_u8()
+    }
+    if args.len() >= 4 {
+        let version = coordinate(args[3])?
+        if version > 1 { fail cram.Error.InvalidRegion }
+        options.minor = version.to_u8()
+    }
+    if args.len() == 5 {
+        let count = coordinate(args[4])?
+        if count == 0 || count > 2147483647 { fail cram.Error.InvalidRegion }
+        options.records_per_slice = count
+    }
+    let source = if args[1] == "-" { io.Reader.stdin() } else { io.Reader.open(args[1])? }
+    if args[0] == "--from-bam" {
+        let (h, records) = seqair.Reader.new(bgzf.Reader.new(move source))?.into_parts()
+        defer records.close_quiet()
+        let writer = cram.Writer.new(io.Writer.stdout(), h, options)?
+        try {
+            while records.next()? is .Some(r) { writer.write(r)? }
+        } catch { e => { writer.abort(); fail e } }
+        writer.close()?
+    } else {
+        let (h, records) = seqair.SamReader.new(move source)?.into_parts()
+        defer records.close_quiet()
+        let writer = cram.Writer.new(io.Writer.stdout(), h, options)?
+        try {
+            while records.next(h)? is .Some(r) { writer.write(r)? }
+        } catch { e => { writer.abort(); fail e } }
+        writer.close()?
+    }
+}
+
+priv fn run(args: Vec<str>, mut out: io.Writer) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, cramcodecs.External }
+    fails { std.sys.IoError, cram.Error, bgzf.Error, seqair.Error } {
+    if args[0] == "--crai" { write_index(args[1])?; return }
+    let ref = if args[1] == "-" { "" } else { args[1].clone() }
+    let (header, reader) = cram.Reader.open(args[0], ref)?.into_parts()
+    defer reader.close_quiet()
+    let text: Vec<u8> = []
+    header.format_sam(mut text)?
+    out.write(text)?
+    if args.len() > 2 {
+        let index = cram.Index.open_for(args[0])?
+        let cursor = cram.Cursor.new()
+        let i: u64 = 2
+        while i < args.len() {
+            let .Some(tid) = header.reference_id(args[i]) else { fail cram.Error.InvalidRegion }
+            cursor.fetch(header, index, tid, coordinate(args[i + 1])?, coordinate(args[i + 2])?)?
+            while reader.next_in(header, mut cursor)? is .Some(r) {
+                r.format_sam(header, mut text)?
+                out.write(text)?
+            }
+            i += 3
+        }
+        return
+    }
+    while reader.next(header)? is .Some(r) {
+        r.format_sam(header, mut text)?
+        out.write(text)?
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, cramextras.Native, cramextras.System } {
+        let args = std.os.args()
+        let writing = args.len() > 0 && (args[0] == "--from-bam" || args[0] == "--from-sam")
+        if args.len() < 2 || (writing && args.len() > 5) || (!writing && (args.len() - 2) % 3 != 0) ||
+            (args[0] == "--crai" && args.len() != 2) {
+            std.sys.Stdio.eprintln("Usage: cram READS.cram FASTA|- [REF BEGIN END]...")
+            std.sys.Stdio.eprintln("       cram --crai READS.cram")
+            std.sys.Stdio.eprintln("       cram --from-sam|--from-bam INPUT|- [LEVEL [MINOR [RECORDS_PER_SLICE]]]")
+            return 1
+        }
+        let out = io.Writer.stdout()
+        let message = try {
+            if writing { encode(args)? } else { run(args, mut out)? }
+            ""
+        } catch {
+            std.sys.IoError { kind, path } => "$path: $kind"
+            cram.Error.Unsupported => "unsupported CRAM version or encoding"
+            cram.Error.Reference => "missing or mismatched FASTA reference"
+            cram.Error.Index | cram.Error.MissingIndex => "missing or mismatched CRAI"
+            cram.Error.InvalidRegion => if writing { "invalid CRAM writer options" } else { "invalid query" }
+            cram.Error.Unsorted => "unsorted records"
+            cram.Error.Truncated => "truncated CRAM"
+            cram.Error.Invalid => if writing { "alignment cannot be represented in CRAM" } else { "invalid CRAM" }
+            cram.Error.Checksum => "incorrect CRAM checksum"
+            cram.Error.Limit => "CRAM size limit"
+            seqair.Error.Record | seqair.Error.Cigar | seqair.Error.Auxiliary | seqair.Error.Header |
+                seqair.Error.Unsorted | seqair.Error.Truncated | seqair.Error.Index | seqair.Error.InvalidRegion |
+                seqair.Error.MissingIndex => if writing { "invalid SAM or BAM" } else { "cannot format SAM" }
+            bgzf.Error.Header | bgzf.Error.Size | bgzf.Error.Truncated | bgzf.Error.Corrupt |
+                bgzf.Error.Checksum | bgzf.Error.InvalidOffset => "invalid BGZF file"
+        }
+        if !message.is_empty() { out.abort(); std.sys.Stdio.eprintln(message); return 1 }
+        out.close() ?? return 1
+        0
+    }
+}

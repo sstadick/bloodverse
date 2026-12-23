@@ -1,0 +1,871 @@
+{
+  "config": {
+    "input": {
+      "bytes": 1581777,
+      "sha256": "90d52f3cf8a119ddd0b3cabfbc4e98e231e98847fb12cc12bdf130e5fa0a60be"
+    },
+    "expected": {
+      "records": 29358,
+      "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+    },
+    "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+    "affinity": [
+      7
+    ],
+    "rounds": 5,
+    "levels": [
+      0,
+      1,
+      2,
+      6,
+      9
+    ],
+    "pysam": "0.24.1",
+    "executables": {
+      "Blood": "dfc2adadb1708acc06c6cd1ba272fa86c09ca827c9f32c55131e7f2dc57d5d1d",
+      "samtools": "44b18caf7dc8516d812dd106febd034420dfbe4cac8a155f8b90463ff7479f00"
+    },
+    "flags": {
+      "0": {
+        "Blood": [
+          "--from-bam",
+          "INPUT",
+          "0",
+          "1",
+          "10000"
+        ],
+        "samtools": [
+          "view",
+          "--no-PG",
+          "-O",
+          "cram,version=3.1,no_ref=1,store_md=1,store_nm=1,seqs_per_slice=10000,level=0",
+          "INPUT"
+        ]
+      },
+      "1": {
+        "Blood": [
+          "--from-bam",
+          "INPUT",
+          "1",
+          "1",
+          "10000"
+        ],
+        "samtools": [
+          "view",
+          "--no-PG",
+          "-O",
+          "cram,version=3.1,no_ref=1,store_md=1,store_nm=1,seqs_per_slice=10000,level=1",
+          "INPUT"
+        ]
+      },
+      "2": {
+        "Blood": [
+          "--from-bam",
+          "INPUT",
+          "2",
+          "1",
+          "10000"
+        ],
+        "samtools": [
+          "view",
+          "--no-PG",
+          "-O",
+          "cram,version=3.1,no_ref=1,store_md=1,store_nm=1,seqs_per_slice=10000,level=2",
+          "INPUT"
+        ]
+      },
+      "6": {
+        "Blood": [
+          "--from-bam",
+          "INPUT",
+          "6",
+          "1",
+          "10000"
+        ],
+        "samtools": [
+          "view",
+          "--no-PG",
+          "-O",
+          "cram,version=3.1,no_ref=1,store_md=1,store_nm=1,seqs_per_slice=10000,level=6",
+          "INPUT"
+        ]
+      },
+      "9": {
+        "Blood": [
+          "--from-bam",
+          "INPUT",
+          "9",
+          "1",
+          "10000"
+        ],
+        "samtools": [
+          "view",
+          "--no-PG",
+          "-O",
+          "cram,version=3.1,no_ref=1,store_md=1,store_nm=1,seqs_per_slice=10000,level=9",
+          "INPUT"
+        ]
+      }
+    },
+    "filesystem": "tmpfs",
+    "driver_sha256": "1da915a23cbcb9f917444ce507f486313537939f81ed4d450eff5718e1ea9214",
+    "samtools": [
+      "samtools 1.22.1",
+      "Using htslib 1.22.1"
+    ]
+  },
+  "start_utc": "2026-12-23T06:04:36.936949+00:00",
+  "runs": [
+    {
+      "round": 1,
+      "level": 0,
+      "engine": "Blood",
+      "wall_ns": 22614688,
+      "user_s": 0.01,
+      "system_s": 0.0,
+      "max_rss_kib": 9728,
+      "bytes": 7684760,
+      "sha256": "c21c1e31335ef4952285f66385d8d86575500c4ef56a579c7328c725c8c34217",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 1,
+      "level": 0,
+      "engine": "samtools",
+      "wall_ns": 40924605,
+      "user_s": 0.02,
+      "system_s": 0.01,
+      "max_rss_kib": 13596,
+      "bytes": 6505368,
+      "sha256": "c0c01bd6878e4c01be45d0fc5bb6d08f7979d8794153012fd2b3914b84eb9664",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 1,
+      "level": 1,
+      "engine": "samtools",
+      "wall_ns": 90149326,
+      "user_s": 0.06,
+      "system_s": 0.02,
+      "max_rss_kib": 18644,
+      "bytes": 803944,
+      "sha256": "2ea6e0c6e0dde152091fdf2de84660ab65277d05ebf44d3c6814d1fd41f8a125",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 1,
+      "level": 1,
+      "engine": "Blood",
+      "wall_ns": 29829809,
+      "user_s": 0.02,
+      "system_s": 0.0,
+      "max_rss_kib": 8448,
+      "bytes": 1244439,
+      "sha256": "dc59e216b352ff223dde7dfc1ebe1106ae00d57cd4f8a772857de47003fad5c0",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 1,
+      "level": 2,
+      "engine": "Blood",
+      "wall_ns": 29127169,
+      "user_s": 0.02,
+      "system_s": 0.0,
+      "max_rss_kib": 8704,
+      "bytes": 1264350,
+      "sha256": "04de80a9f4e24b633a124cea87994ecf5e944c862f128d7a0ac6ad0509aab7d6",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 1,
+      "level": 2,
+      "engine": "samtools",
+      "wall_ns": 145719877,
+      "user_s": 0.13,
+      "system_s": 0.01,
+      "max_rss_kib": 20208,
+      "bytes": 790147,
+      "sha256": "350db75335f84eb5cd9a0e6336af775e15c4c3dff3dba47e74d979a5225ec1b3",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 1,
+      "level": 6,
+      "engine": "samtools",
+      "wall_ns": 279664449,
+      "user_s": 0.26,
+      "system_s": 0.01,
+      "max_rss_kib": 19924,
+      "bytes": 738226,
+      "sha256": "2c77b05e896efefcf7647752acf4747e913951a21e818491fa0e99d1d2b5ee54",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 1,
+      "level": 6,
+      "engine": "Blood",
+      "wall_ns": 66869579,
+      "user_s": 0.05,
+      "system_s": 0.0,
+      "max_rss_kib": 9216,
+      "bytes": 997743,
+      "sha256": "5b5d5433d6e710ff664cd88258225e03883311a643b2a3c9d1ce49087699f785",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 1,
+      "level": 9,
+      "engine": "Blood",
+      "wall_ns": 140375023,
+      "user_s": 0.13,
+      "system_s": 0.0,
+      "max_rss_kib": 9728,
+      "bytes": 974221,
+      "sha256": "18cdd29519fb32847033e06254f56bd903c5e90a3761c1332410ab9b3ce19ea6",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 1,
+      "level": 9,
+      "engine": "samtools",
+      "wall_ns": 1733254558,
+      "user_s": 1.71,
+      "system_s": 0.01,
+      "max_rss_kib": 31980,
+      "bytes": 730594,
+      "sha256": "65f38d13451bd4c3a0091c8afd6f3299eee94ae749271f55a46a1ff280038566",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 2,
+      "level": 1,
+      "engine": "Blood",
+      "wall_ns": 29782919,
+      "user_s": 0.02,
+      "system_s": 0.0,
+      "max_rss_kib": 8448,
+      "bytes": 1244439,
+      "sha256": "dc59e216b352ff223dde7dfc1ebe1106ae00d57cd4f8a772857de47003fad5c0",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 2,
+      "level": 1,
+      "engine": "samtools",
+      "wall_ns": 88925449,
+      "user_s": 0.07,
+      "system_s": 0.01,
+      "max_rss_kib": 18696,
+      "bytes": 803944,
+      "sha256": "2ea6e0c6e0dde152091fdf2de84660ab65277d05ebf44d3c6814d1fd41f8a125",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 2,
+      "level": 2,
+      "engine": "samtools",
+      "wall_ns": 145942410,
+      "user_s": 0.13,
+      "system_s": 0.0,
+      "max_rss_kib": 20468,
+      "bytes": 790147,
+      "sha256": "350db75335f84eb5cd9a0e6336af775e15c4c3dff3dba47e74d979a5225ec1b3",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 2,
+      "level": 2,
+      "engine": "Blood",
+      "wall_ns": 29342302,
+      "user_s": 0.02,
+      "system_s": 0.0,
+      "max_rss_kib": 8704,
+      "bytes": 1264350,
+      "sha256": "04de80a9f4e24b633a124cea87994ecf5e944c862f128d7a0ac6ad0509aab7d6",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 2,
+      "level": 6,
+      "engine": "Blood",
+      "wall_ns": 66542305,
+      "user_s": 0.06,
+      "system_s": 0.0,
+      "max_rss_kib": 9216,
+      "bytes": 997743,
+      "sha256": "5b5d5433d6e710ff664cd88258225e03883311a643b2a3c9d1ce49087699f785",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 2,
+      "level": 6,
+      "engine": "samtools",
+      "wall_ns": 279392975,
+      "user_s": 0.26,
+      "system_s": 0.01,
+      "max_rss_kib": 19924,
+      "bytes": 738226,
+      "sha256": "2c77b05e896efefcf7647752acf4747e913951a21e818491fa0e99d1d2b5ee54",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 2,
+      "level": 9,
+      "engine": "samtools",
+      "wall_ns": 1724069218,
+      "user_s": 1.7,
+      "system_s": 0.01,
+      "max_rss_kib": 31724,
+      "bytes": 730594,
+      "sha256": "65f38d13451bd4c3a0091c8afd6f3299eee94ae749271f55a46a1ff280038566",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 2,
+      "level": 9,
+      "engine": "Blood",
+      "wall_ns": 140773047,
+      "user_s": 0.13,
+      "system_s": 0.0,
+      "max_rss_kib": 9728,
+      "bytes": 974221,
+      "sha256": "18cdd29519fb32847033e06254f56bd903c5e90a3761c1332410ab9b3ce19ea6",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 2,
+      "level": 0,
+      "engine": "samtools",
+      "wall_ns": 39426924,
+      "user_s": 0.02,
+      "system_s": 0.01,
+      "max_rss_kib": 13596,
+      "bytes": 6505368,
+      "sha256": "c0c01bd6878e4c01be45d0fc5bb6d08f7979d8794153012fd2b3914b84eb9664",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 2,
+      "level": 0,
+      "engine": "Blood",
+      "wall_ns": 23273777,
+      "user_s": 0.01,
+      "system_s": 0.0,
+      "max_rss_kib": 9728,
+      "bytes": 7684760,
+      "sha256": "c21c1e31335ef4952285f66385d8d86575500c4ef56a579c7328c725c8c34217",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 3,
+      "level": 2,
+      "engine": "samtools",
+      "wall_ns": 147312279,
+      "user_s": 0.13,
+      "system_s": 0.01,
+      "max_rss_kib": 20468,
+      "bytes": 790147,
+      "sha256": "350db75335f84eb5cd9a0e6336af775e15c4c3dff3dba47e74d979a5225ec1b3",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 3,
+      "level": 2,
+      "engine": "Blood",
+      "wall_ns": 29331302,
+      "user_s": 0.02,
+      "system_s": 0.0,
+      "max_rss_kib": 8704,
+      "bytes": 1264350,
+      "sha256": "04de80a9f4e24b633a124cea87994ecf5e944c862f128d7a0ac6ad0509aab7d6",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 3,
+      "level": 6,
+      "engine": "Blood",
+      "wall_ns": 66480784,
+      "user_s": 0.06,
+      "system_s": 0.0,
+      "max_rss_kib": 9216,
+      "bytes": 997743,
+      "sha256": "5b5d5433d6e710ff664cd88258225e03883311a643b2a3c9d1ce49087699f785",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 3,
+      "level": 6,
+      "engine": "samtools",
+      "wall_ns": 279483386,
+      "user_s": 0.26,
+      "system_s": 0.01,
+      "max_rss_kib": 20180,
+      "bytes": 738226,
+      "sha256": "2c77b05e896efefcf7647752acf4747e913951a21e818491fa0e99d1d2b5ee54",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 3,
+      "level": 9,
+      "engine": "samtools",
+      "wall_ns": 1724022537,
+      "user_s": 1.7,
+      "system_s": 0.01,
+      "max_rss_kib": 31720,
+      "bytes": 730594,
+      "sha256": "65f38d13451bd4c3a0091c8afd6f3299eee94ae749271f55a46a1ff280038566",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 3,
+      "level": 9,
+      "engine": "Blood",
+      "wall_ns": 140113458,
+      "user_s": 0.13,
+      "system_s": 0.0,
+      "max_rss_kib": 9728,
+      "bytes": 974221,
+      "sha256": "18cdd29519fb32847033e06254f56bd903c5e90a3761c1332410ab9b3ce19ea6",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 3,
+      "level": 0,
+      "engine": "samtools",
+      "wall_ns": 40208254,
+      "user_s": 0.02,
+      "system_s": 0.01,
+      "max_rss_kib": 13596,
+      "bytes": 6505368,
+      "sha256": "c0c01bd6878e4c01be45d0fc5bb6d08f7979d8794153012fd2b3914b84eb9664",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 3,
+      "level": 0,
+      "engine": "Blood",
+      "wall_ns": 23748774,
+      "user_s": 0.01,
+      "system_s": 0.0,
+      "max_rss_kib": 9728,
+      "bytes": 7684760,
+      "sha256": "c21c1e31335ef4952285f66385d8d86575500c4ef56a579c7328c725c8c34217",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 3,
+      "level": 1,
+      "engine": "Blood",
+      "wall_ns": 31360311,
+      "user_s": 0.02,
+      "system_s": 0.0,
+      "max_rss_kib": 8448,
+      "bytes": 1244439,
+      "sha256": "dc59e216b352ff223dde7dfc1ebe1106ae00d57cd4f8a772857de47003fad5c0",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 3,
+      "level": 1,
+      "engine": "samtools",
+      "wall_ns": 89283464,
+      "user_s": 0.07,
+      "system_s": 0.0,
+      "max_rss_kib": 18564,
+      "bytes": 803944,
+      "sha256": "2ea6e0c6e0dde152091fdf2de84660ab65277d05ebf44d3c6814d1fd41f8a125",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 4,
+      "level": 6,
+      "engine": "samtools",
+      "wall_ns": 278982669,
+      "user_s": 0.26,
+      "system_s": 0.01,
+      "max_rss_kib": 20176,
+      "bytes": 738226,
+      "sha256": "2c77b05e896efefcf7647752acf4747e913951a21e818491fa0e99d1d2b5ee54",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 4,
+      "level": 6,
+      "engine": "Blood",
+      "wall_ns": 66774208,
+      "user_s": 0.06,
+      "system_s": 0.0,
+      "max_rss_kib": 9216,
+      "bytes": 997743,
+      "sha256": "5b5d5433d6e710ff664cd88258225e03883311a643b2a3c9d1ce49087699f785",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 4,
+      "level": 9,
+      "engine": "Blood",
+      "wall_ns": 140432423,
+      "user_s": 0.13,
+      "system_s": 0.0,
+      "max_rss_kib": 9728,
+      "bytes": 974221,
+      "sha256": "18cdd29519fb32847033e06254f56bd903c5e90a3761c1332410ab9b3ce19ea6",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 4,
+      "level": 9,
+      "engine": "samtools",
+      "wall_ns": 1735056602,
+      "user_s": 1.71,
+      "system_s": 0.02,
+      "max_rss_kib": 31724,
+      "bytes": 730594,
+      "sha256": "65f38d13451bd4c3a0091c8afd6f3299eee94ae749271f55a46a1ff280038566",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 4,
+      "level": 0,
+      "engine": "Blood",
+      "wall_ns": 22431925,
+      "user_s": 0.01,
+      "system_s": 0.0,
+      "max_rss_kib": 9728,
+      "bytes": 7684760,
+      "sha256": "c21c1e31335ef4952285f66385d8d86575500c4ef56a579c7328c725c8c34217",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 4,
+      "level": 0,
+      "engine": "samtools",
+      "wall_ns": 40522019,
+      "user_s": 0.02,
+      "system_s": 0.01,
+      "max_rss_kib": 13596,
+      "bytes": 6505368,
+      "sha256": "c0c01bd6878e4c01be45d0fc5bb6d08f7979d8794153012fd2b3914b84eb9664",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 4,
+      "level": 1,
+      "engine": "samtools",
+      "wall_ns": 89887253,
+      "user_s": 0.06,
+      "system_s": 0.02,
+      "max_rss_kib": 18564,
+      "bytes": 803944,
+      "sha256": "2ea6e0c6e0dde152091fdf2de84660ab65277d05ebf44d3c6814d1fd41f8a125",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 4,
+      "level": 1,
+      "engine": "Blood",
+      "wall_ns": 29617616,
+      "user_s": 0.02,
+      "system_s": 0.0,
+      "max_rss_kib": 8448,
+      "bytes": 1244439,
+      "sha256": "dc59e216b352ff223dde7dfc1ebe1106ae00d57cd4f8a772857de47003fad5c0",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 4,
+      "level": 2,
+      "engine": "Blood",
+      "wall_ns": 29035098,
+      "user_s": 0.02,
+      "system_s": 0.0,
+      "max_rss_kib": 8704,
+      "bytes": 1264350,
+      "sha256": "04de80a9f4e24b633a124cea87994ecf5e944c862f128d7a0ac6ad0509aab7d6",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 4,
+      "level": 2,
+      "engine": "samtools",
+      "wall_ns": 145657526,
+      "user_s": 0.12,
+      "system_s": 0.01,
+      "max_rss_kib": 20208,
+      "bytes": 790147,
+      "sha256": "350db75335f84eb5cd9a0e6336af775e15c4c3dff3dba47e74d979a5225ec1b3",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 5,
+      "level": 9,
+      "engine": "Blood",
+      "wall_ns": 140068908,
+      "user_s": 0.13,
+      "system_s": 0.0,
+      "max_rss_kib": 9728,
+      "bytes": 974221,
+      "sha256": "18cdd29519fb32847033e06254f56bd903c5e90a3761c1332410ab9b3ce19ea6",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 5,
+      "level": 9,
+      "engine": "samtools",
+      "wall_ns": 1730175373,
+      "user_s": 1.71,
+      "system_s": 0.01,
+      "max_rss_kib": 31724,
+      "bytes": 730594,
+      "sha256": "65f38d13451bd4c3a0091c8afd6f3299eee94ae749271f55a46a1ff280038566",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 5,
+      "level": 0,
+      "engine": "Blood",
+      "wall_ns": 22547116,
+      "user_s": 0.01,
+      "system_s": 0.0,
+      "max_rss_kib": 9728,
+      "bytes": 7684760,
+      "sha256": "c21c1e31335ef4952285f66385d8d86575500c4ef56a579c7328c725c8c34217",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 5,
+      "level": 0,
+      "engine": "samtools",
+      "wall_ns": 40883454,
+      "user_s": 0.02,
+      "system_s": 0.0,
+      "max_rss_kib": 13592,
+      "bytes": 6505368,
+      "sha256": "c0c01bd6878e4c01be45d0fc5bb6d08f7979d8794153012fd2b3914b84eb9664",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 5,
+      "level": 1,
+      "engine": "samtools",
+      "wall_ns": 90085836,
+      "user_s": 0.06,
+      "system_s": 0.02,
+      "max_rss_kib": 18488,
+      "bytes": 803944,
+      "sha256": "2ea6e0c6e0dde152091fdf2de84660ab65277d05ebf44d3c6814d1fd41f8a125",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 5,
+      "level": 1,
+      "engine": "Blood",
+      "wall_ns": 29674197,
+      "user_s": 0.02,
+      "system_s": 0.0,
+      "max_rss_kib": 8448,
+      "bytes": 1244439,
+      "sha256": "dc59e216b352ff223dde7dfc1ebe1106ae00d57cd4f8a772857de47003fad5c0",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 5,
+      "level": 2,
+      "engine": "Blood",
+      "wall_ns": 29190520,
+      "user_s": 0.02,
+      "system_s": 0.0,
+      "max_rss_kib": 8704,
+      "bytes": 1264350,
+      "sha256": "04de80a9f4e24b633a124cea87994ecf5e944c862f128d7a0ac6ad0509aab7d6",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 5,
+      "level": 2,
+      "engine": "samtools",
+      "wall_ns": 145835358,
+      "user_s": 0.13,
+      "system_s": 0.01,
+      "max_rss_kib": 20460,
+      "bytes": 790147,
+      "sha256": "350db75335f84eb5cd9a0e6336af775e15c4c3dff3dba47e74d979a5225ec1b3",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 5,
+      "level": 6,
+      "engine": "samtools",
+      "wall_ns": 279790131,
+      "user_s": 0.26,
+      "system_s": 0.01,
+      "max_rss_kib": 19920,
+      "bytes": 738226,
+      "sha256": "2c77b05e896efefcf7647752acf4747e913951a21e818491fa0e99d1d2b5ee54",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    },
+    {
+      "round": 5,
+      "level": 6,
+      "engine": "Blood",
+      "wall_ns": 66551605,
+      "user_s": 0.06,
+      "system_s": 0.0,
+      "max_rss_kib": 9216,
+      "bytes": 997743,
+      "sha256": "5b5d5433d6e710ff664cd88258225e03883311a643b2a3c9d1ce49087699f785",
+      "decoded": {
+        "records": 29358,
+        "sha256": "db61db2f3d4e558f3a64ecfe19f8103eb645c9e94d65c136403dde9dae4f4190"
+      }
+    }
+  ]
+}

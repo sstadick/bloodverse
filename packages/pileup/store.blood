@@ -1,0 +1,113 @@
+namespace pileup
+
+/// Input contains a different reference, decreasing positions or too
+/// much retained record data for this store.
+@derive(Copy, Eq)
+pub enum Error { Order, TooLarge }
+
+/// Metadata for one retained alignment. End is exclusive. A zero-span
+/// alignment has end == start, even when indexed with a one-base span.
+@derive(Copy)
+pub struct Read {
+    pub start: u32
+    pub end: u32
+    pub flags: u16
+    pub mapq: u8
+    pub seq_len: u32
+    priv name: u32
+    priv name_len: u8
+    priv packed: u32
+    priv quality: u32
+    priv cigar: u32
+    priv cigar_end: u32
+    priv excluded: bool = false
+}
+
+/// Owned records for one reference, with packed BAM bases, raw qualities
+/// and shared storage for names and operations. Auxiliary fields are omitted.
+pub struct Store {
+    priv reads: Vec<Read>
+    priv names: Vec<u8>
+    priv bases: Vec<u8>
+    priv qualities: Vec<u8>
+    priv keep_qualities: bool = true
+    priv positions: u64 = 0
+    priv cigars: Vec<u32>
+    priv ends: Ends
+    priv tid: i32 = -1
+    priv bound: u32
+    priv restricted: bool = false
+}
+
+/// Create an empty store. The payload limit counts one byte per name
+/// character, two per query position and four per CIGAR operation.
+/// Set keep_qualities to false to omit the quality buffer and return
+/// 255 for every score. The logical payload limit stays the same.
+pub fn Store.new(max_bytes: u32, keep_qualities: bool = true) -> Store {
+    Store { keep_qualities, reads: [], names: [], bases: [], qualities: [], cigars: [], ends: end_buffer(), bound: max_bytes }
+}
+
+/// Discard the current records and admission decisions, retaining capacity.
+pub fn Store.clear(mut s: Store) {
+    s.reads.clear()
+    s.names.clear()
+    s.bases.clear()
+    s.qualities.clear()
+    s.positions = 0
+    s.cigars.clear()
+    reset_ends(mut s.ends, 0)
+    s.tid = -1
+    s.restricted = false
+}
+
+/// Number of retained records, including those excluded by admit().
+pub fn Store.len(s: Store) -> u64 { s.reads.len() }
+
+/// Reference ID, or -1 if empty.
+pub fn Store.reference_id(s: Store) -> i32 { s.tid }
+
+/// Logical payload size before packing bases. Excludes per-record metadata.
+pub fn Store.payload_bytes(s: Store) -> u64 { s.names.len() + 2 * s.positions + 4 * s.cigars.len() }
+
+/// Look up a record in insertion order. Requires i < len().
+@inline
+pub fn Store.read(s: Store, i: u64) -> Read { s.reads[i] }
+
+/// Borrow the query name without its terminator. Requires i < len().
+pub fn Store.name(s: Store, i: u64) -> [u8] {
+    let r = s.reads[i]
+    s.names.view_of()[r.name.to_u64()..r.name.to_u64() + r.name_len.to_u64()]
+}
+
+@inline
+priv fn payload(rec: seqair.Record) -> u64 {
+    rec.name().len() + 2 * rec.seq_len.to_u64() + 4 * rec.cigar_len.to_u64()
+}
+
+/// Append a coordinate-sorted record. Unplaced or unmapped records
+/// return false without retaining data. Existing read IDs stay valid.
+pub fn Store.push(mut s: Store, rec: seqair.Record) -> bool fails { Error } {
+    if rec.tid < 0 || rec.pos < 0 || (rec.flags & 4) != 0 { return false }
+    let start = rec.pos.to_u32()
+    if s.tid != -1 && (rec.tid != s.tid || start < s.reads[s.len() - 1].start) { fail Error.Order }
+    let name = rec.name()
+    let add = payload(rec)
+    if add > s.bound.to_u64() - s.payload_bytes() || s.len() >= std.u32.MAX.to_u64() {
+        fail Error.TooLarge
+    }
+    let cigar = s.cigars.len().to_u32()
+    let read = Read {
+        start, end: start + rec.reference_len, flags: rec.flags, mapq: rec.mapq, seq_len: rec.seq_len,
+        name: s.names.len().to_u32(), name_len: name.len().to_u8(),
+        packed: s.bases.len().to_u32(), quality: s.positions.to_u32(),
+        cigar, cigar_end: cigar + rec.cigar_len
+    }
+    s.tid = rec.tid
+    s.names.push_bytes(name)
+    s.bases.push_bytes(rec.packed())
+    if s.keep_qualities { s.qualities.push_bytes(rec.qualities()) }
+    s.positions += rec.seq_len.to_u64()
+    for i in 0..rec.cigar_len.to_u64() { s.cigars.push(rec.cigar(i)) }
+    s.reads.push(read)
+    true
+}

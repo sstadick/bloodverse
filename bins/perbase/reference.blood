@@ -1,0 +1,68 @@
+namespace perbase
+
+priv linear enum Reference { Absent, File(faidx.Reader) }
+
+priv fn open_reference(o: Options) -> Reference needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, bgzf.Error, Problem } {
+    if o.command != .Base || o.reference.is_empty() { return .Absent }
+    let ref = faidx.Reader.open(o.reference) catch {
+        faidx.Error.Index | faidx.Error.Unknown | faidx.Error.Bounds | faidx.Error.Data | faidx.Error.NoQuality =>
+            fail Problem { message: "invalid reference index" }
+        e => fail e
+    }
+    .File(ref)
+}
+
+priv fn close_reference(move src: Reference) needs { std.sys.Fs } {
+    match move src { .File(r) => r.close_quiet(), .Absent => () }
+}
+
+priv struct Window {
+    priv range: intervals.Interval
+    priv data: std.bytes.Bytes
+}
+
+priv struct Cache {
+    priv windows: Vec<Window>
+    priv next: u64 = 0
+}
+
+priv fn read_window(mut src: Reference, name: [u8], job: intervals.Interval, mut data: std.bytes.Bytes)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Problem, bgzf.Error } {
+    match move std.mem.replace(mut src, Reference.Absent) {
+        .Absent => assert false
+        .File(r) => {
+            r.fetch(name, job.begin.to_u64(), job.end.to_u64(), mut data) catch {
+                faidx.Error.Index | faidx.Error.Unknown | faidx.Error.Bounds | faidx.Error.NoQuality | faidx.Error.Data => {
+                    r.close_quiet()
+                    fail Problem { message: "reference range does not match alignment header" }
+                }
+                e => { r.close_quiet(); fail e }
+            }
+            close_reference(std.mem.replace(mut src, Reference.File(r)))
+        }
+    }
+}
+
+// A contained request borrows bytes from a previous window. With the
+// cache disabled, one buffer is still reused for successive reads.
+priv fn bases(mut cache: Cache, mut src: Reference, name: [u8], job: intervals.Interval, limit: u64)
+    -> [u8] from { cache } needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, Problem, bgzf.Error } {
+    if limit != 0 {
+        for j in 0..cache.windows.len() {
+            let r = cache.windows[j].range
+            if r.sequence == job.sequence && r.begin <= job.begin && r.end >= job.end {
+                return cache.windows[j].data.view_range((job.begin - r.begin).to_u64(), (job.end - r.begin).to_u64())
+            }
+        }
+    }
+    let i = cache.next
+    if i == cache.windows.len() {
+        cache.windows.push(Window { range: job, data: std.bytes.Bytes.new() })
+    }
+    read_window(mut src, name, job, mut cache.windows[i].data)?
+    cache.windows[i].range = job
+    cache.next = if i + 1 >= limit { 0 } else { i + 1 }
+    cache.windows[i].data.view_of()
+}

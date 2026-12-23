@@ -1,0 +1,195 @@
+comparison,command,threads,logical_cpus,destination,blood_build,source,Blood (s),Zig (s),Zig Safe (s),Mojo (s),C (s),Goose (s),Rust (s),Goose G3 (s),Rust R7 (s)
+"Chromosome 20 and its TSV, current build",only-depth,1,1,tmpfs,4d3d895897fa,current/only.json,4.263595910,4.566891676,,5.484220712,5.953128509,5.821361407,11.743379486,5.493689791,12.120793530
+"Chromosome 20 and its TSV, current build",only-depth,8,8,tmpfs,4d3d895897fa,current/only.json,0.673671672,0.980900019,,1.235532226,1.385059975,1.355839726,5.201287525,1.306834667,7.252765473
+"Chromosome 20 and its TSV, current build",only-depth,16,16,tmpfs,4d3d895897fa,current/only.json,0.419577610,0.757663055,,0.932773280,1.307932283,1.032511249,8.971910052,1.021981890,9.189647528
+"Chromosome 20 and its TSV, current build",only-depth,32,32,tmpfs,4d3d895897fa,current/only.json,0.457301186,0.729690626,,0.868431303,1.251098718,1.077031181,10.074672440,1.054279585,10.252464779
+"Chromosome 20 and its TSV, current build",only-depth -x,1,1,tmpfs,4d3d895897fa,current/fast.json,4.325781192,4.568145488,,5.457074581,5.949244239,5.632772601,10.442585862,5.451321106,10.817856601
+"Chromosome 20 and its TSV, current build",only-depth -x,8,8,tmpfs,4d3d895897fa,current/fast.json,0.669987885,0.990561141,,1.223149201,1.356493021,1.298838968,8.118176260,1.277142159,8.729208235
+"Chromosome 20 and its TSV, current build",only-depth -x,16,16,tmpfs,4d3d895897fa,current/fast.json,0.414998398,0.735766505,,0.926036211,1.310539132,1.015957315,9.125059392,1.010285300,9.215672093
+"Chromosome 20 and its TSV, current build",only-depth -x,32,32,tmpfs,4d3d895897fa,current/fast.json,0.455222646,0.725777316,,0.865025527,1.248168159,1.025370951,10.455049196,1.043948822,10.222827806
+"Chromosome 20 and its TSV, current build",only-depth -m,1,1,tmpfs,4d3d895897fa,current/pairs.json,4.354150161,4.715079329,,5.607703777,6.045489917,6.014916228,11.979419245,5.697095851,12.244459895
+"Chromosome 20 and its TSV, current build",only-depth -m,8,8,tmpfs,4d3d895897fa,current/pairs.json,0.893693230,1.046979137,,1.281727472,1.384441774,1.406997144,7.495137261,1.359092577,8.093985167
+"Chromosome 20 and its TSV, current build",only-depth -m,16,16,tmpfs,4d3d895897fa,current/pairs.json,0.664313978,0.789925576,,0.950157089,1.325395754,1.047471217,8.992475448,1.037730539,9.091498109
+"Chromosome 20 and its TSV, current build",only-depth -m,32,32,tmpfs,4d3d895897fa,current/pairs.json,0.628075992,0.734542309,,0.913044671,1.243954706,1.084876991,10.275496391,1.073348537,10.106285792
+"Chromosome 20 and its TSV, current build",only-depth -n,1,1,tmpfs,4d3d895897fa,current/individual.json,5.401874399,5.823197959,,7.020789602,8.655361784,7.384564271,19.353966289,7.043092811,19.873736994
+"Chromosome 20 and its TSV, current build",only-depth -n,8,8,tmpfs,4d3d895897fa,current/individual.json,1.002309319,1.498908621,,1.829630580,3.267944203,1.887231764,24.712161127,1.893575170,24.732789667
+"Chromosome 20 and its TSV, current build",only-depth -n,16,16,tmpfs,4d3d895897fa,current/individual.json,1.001931636,1.445957106,,1.722301015,3.271375877,1.803358049,25.224479300,1.840338853,25.454851932
+"Chromosome 20 and its TSV, current build",only-depth -n,32,32,tmpfs,4d3d895897fa,current/individual.json,1.100591321,1.327456524,,1.705073329,3.320879977,1.902330429,27.426195658,1.936354064,26.821719120
+"Chromosome 20 and its TSV, current build",base-depth,1,1,tmpfs,4d3d895897fa,current/base.json,9.379576437,11.936913308,,24.059681382,32.411736703,34.945109483,69.880944070,32.807253486,32.439400577
+"Chromosome 20 and its TSV, current build",base-depth,8,8,tmpfs,4d3d895897fa,current/base.json,2.300514015,2.476768410,,5.089924333,6.482491885,6.936651996,31.473021218,6.645446219,6.754087567
+"Chromosome 20 and its TSV, current build",base-depth,16,16,tmpfs,4d3d895897fa,current/base.json,2.111855873,2.365284840,,3.681911820,4.031120498,4.384294748,31.741465859,4.262963152,4.259565894
+"Chromosome 20 and its TSV, current build",base-depth,32,32,tmpfs,4d3d895897fa,current/base.json,2.199752810,2.651967101,,3.888630712,4.077458899,4.471900341,28.166369996,4.380620185,4.393725714
+"Chromosome 20 and its TSV, current build",base-depth -m,1,1,tmpfs,4d3d895897fa,current/mates.json,10.596492108,16.735140911,,28.963202192,36.133769562,38.441281392,401.215726743,37.002002998,36.455044522
+"Chromosome 20 and its TSV, current build",base-depth -m,8,8,tmpfs,4d3d895897fa,current/mates.json,2.416710979,3.403516387,,6.254993640,7.521824343,7.723116469,85.033734775,7.542439922,7.618318074
+"Chromosome 20 and its TSV, current build",base-depth -m,16,16,tmpfs,4d3d895897fa,current/mates.json,2.213588901,3.080054254,,4.247016822,4.706859659,4.875986913,51.091902781,4.798654359,4.807115819
+"Chromosome 20 and its TSV, current build",base-depth -m,32,32,tmpfs,4d3d895897fa,current/mates.json,2.195165208,3.145408643,,4.409981001,4.571381911,4.817029805,48.604017507,4.841073417,4.908974558
+"Chromosome 20 and its TSV, current build",merge-adjacent (BGZF),1,1,tmpfs,4d3d895897fa,current/merge.json,1.782696591,4.026738521,,16.871780365,6.527987075,6.092653245,6.329470176,6.068339020,6.379291958
+"Chromosome 20 and its TSV, current build",merge-adjacent (BGZF),8,8,tmpfs,4d3d895897fa,current/merge.json,1.072779018,2.897278009,,15.008976145,4.628724615,4.165495343,4.362245118,4.081293820,4.426665371
+"Chromosome 20 and its TSV, current build",merge-adjacent (BGZF),16,16,tmpfs,4d3d895897fa,current/merge.json,0.951277749,2.906576400,,15.341172515,4.798971845,4.084710050,4.465111053,4.139686572,4.582490659
+"Chromosome 20 and its TSV, current build",merge-adjacent (BGZF),32,32,tmpfs,4d3d895897fa,current/merge.json,0.920018351,2.717997205,,15.283224742,5.224918591,4.092802930,4.476171521,4.073451927,4.516817598
+"Chromosome 20 and its TSV, current build",merge-adjacent (plain),1,1,tmpfs,4d3d895897fa,current/serial.json,0.845574277,2.004648110,,14.905688861,4.498668677,4.005828294,4.360619364,4.009813564,4.440796206
+"Whole genome, Blood and Zig, null output",only-depth,1,32,null,4d3d895897fa,updated/only.json,198.658762332,201.866514483,,,,,,,
+"Whole genome, Blood and Zig, null output",only-depth,16,32,null,4d3d895897fa,updated/only.json,22.111776062,27.221562693,,,,,,,
+"Whole genome, Blood and Zig, null output",only-depth,32,32,null,4d3d895897fa,updated/only.json,17.867120996,25.769236454,,,,,,,
+"Whole genome, Blood and Zig, null output",base-depth,1,32,null,4d3d895897fa,updated/base.json,375.071261724,568.141241956,,,,,,,
+"Whole genome, Blood and Zig, null output",base-depth,16,32,null,4d3d895897fa,updated/base.json,61.349531072,195.450912833,,,,,,,
+"Whole genome, Blood and Zig, null output",base-depth,32,32,null,4d3d895897fa,updated/base.json,66.112412238,188.968854388,,,,,,,
+"10 Mb BAM, Blood and Zig",only-depth,1,32,tmpfs,4d3d895897fa,short/bam-only.json,0.601176044,0.632513301,,,,,,,
+"10 Mb BAM, Blood and Zig",only-depth,8,32,tmpfs,4d3d895897fa,short/bam-only.json,0.104042696,0.137942179,,,,,,,
+"10 Mb BAM, Blood and Zig",only-depth,16,32,tmpfs,4d3d895897fa,short/bam-only.json,0.080864798,0.151240302,,,,,,,
+"10 Mb BAM, Blood and Zig",only-depth,32,32,tmpfs,4d3d895897fa,short/bam-only.json,0.100928920,0.130083934,,,,,,,
+"10 Mb BAM, Blood and Zig",base-depth,1,32,tmpfs,4d3d895897fa,short/bam-base.json,1.191483903,1.633246075,,,,,,,
+"10 Mb BAM, Blood and Zig",base-depth,8,32,tmpfs,4d3d895897fa,short/bam-base.json,0.480853396,0.547315765,,,,,,,
+"10 Mb BAM, Blood and Zig",base-depth,16,32,tmpfs,4d3d895897fa,short/bam-base.json,0.485439373,0.537356785,,,,,,,
+"10 Mb BAM, Blood and Zig",base-depth,32,32,tmpfs,4d3d895897fa,short/bam-base.json,0.471988896,0.574205860,,,,,,,
+"10 Mb CRAM with FASTA, Blood and Zig",only-depth,1,32,tmpfs,4d3d895897fa,short/cram-only.json,0.637361871,0.664976396,,,,,,,
+"10 Mb CRAM with FASTA, Blood and Zig",only-depth,8,32,tmpfs,4d3d895897fa,short/cram-only.json,0.174286477,0.275928773,,,,,,,
+"10 Mb CRAM with FASTA, Blood and Zig",only-depth,16,32,tmpfs,4d3d895897fa,short/cram-only.json,0.146973917,0.287773126,,,,,,,
+"10 Mb CRAM with FASTA, Blood and Zig",only-depth,32,32,tmpfs,4d3d895897fa,short/cram-only.json,0.144348069,0.369210266,,,,,,,
+"10 Mb CRAM with FASTA, Blood and Zig",base-depth,1,32,tmpfs,4d3d895897fa,short/cram-base.json,1.751669171,1.959983230,,,,,,,
+"10 Mb CRAM with FASTA, Blood and Zig",base-depth,8,32,tmpfs,4d3d895897fa,short/cram-base.json,0.541307889,0.719214061,,,,,,,
+"10 Mb CRAM with FASTA, Blood and Zig",base-depth,16,32,tmpfs,4d3d895897fa,short/cram-base.json,0.560871432,0.782063020,,,,,,,
+"10 Mb CRAM with FASTA, Blood and Zig",base-depth,32,32,tmpfs,4d3d895897fa,short/cram-base.json,0.548035395,0.877320237,,,,,,,
+"Dense 100 kb BAM, Blood and Zig",only-depth -m (BGZF),1,32,tmpfs,4d3d895897fa,short/spike-only.json,0.036140105,0.048161779,,,,,,,
+"Dense 100 kb BAM, Blood and Zig",only-depth -m (BGZF),8,32,tmpfs,4d3d895897fa,short/spike-only.json,0.033191542,0.047937757,,,,,,,
+"Dense 100 kb BAM, Blood and Zig",only-depth -m (BGZF),16,32,tmpfs,4d3d895897fa,short/spike-only.json,0.033084021,0.048477274,,,,,,,
+"Dense 100 kb BAM, Blood and Zig",only-depth -m (BGZF),32,32,tmpfs,4d3d895897fa,short/spike-only.json,0.032888067,0.048918331,,,,,,,
+"Dense 100 kb BAM, Blood and Zig",base-depth -m (BGZF),1,32,tmpfs,4d3d895897fa,short/spike-base.json,0.056719554,0.076433830,,,,,,,
+"Dense 100 kb BAM, Blood and Zig",base-depth -m (BGZF),8,32,tmpfs,4d3d895897fa,short/spike-base.json,0.056662963,0.073376085,,,,,,,
+"Dense 100 kb BAM, Blood and Zig",base-depth -m (BGZF),16,32,tmpfs,4d3d895897fa,short/spike-base.json,0.058136975,0.071541979,,,,,,,
+"Dense 100 kb BAM, Blood and Zig",base-depth -m (BGZF),32,32,tmpfs,4d3d895897fa,short/spike-base.json,0.056513391,0.074106396,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth,1,1,tmpfs,8c3619df1111,matched/only.json,4.275586293,4.574680131,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth,8,8,tmpfs,8c3619df1111,matched/only.json,0.676216150,0.973482255,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth,16,16,tmpfs,8c3619df1111,matched/only.json,0.415454507,0.751713360,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth,32,32,tmpfs,8c3619df1111,matched/only.json,0.462959230,0.727474518,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth -x,1,1,tmpfs,8c3619df1111,matched/fast.json,4.276414692,4.535647511,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth -x,8,8,tmpfs,8c3619df1111,matched/fast.json,0.675101731,0.954891502,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth -x,16,16,tmpfs,8c3619df1111,matched/fast.json,0.405818500,0.736590997,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth -x,32,32,tmpfs,8c3619df1111,matched/fast.json,0.459490337,0.731062008,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth -m,1,1,tmpfs,8c3619df1111,matched/pairs.json,4.424848720,4.707131536,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth -m,8,8,tmpfs,8c3619df1111,matched/pairs.json,0.910152904,1.035970188,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth -m,16,16,tmpfs,8c3619df1111,matched/pairs.json,0.644418082,0.789639273,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth -m,32,32,tmpfs,8c3619df1111,matched/pairs.json,0.631587815,0.738076383,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth -n,1,1,tmpfs,8c3619df1111,matched/individual.json,5.477791393,5.795782199,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth -n,8,8,tmpfs,8c3619df1111,matched/individual.json,1.000315516,1.475231812,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth -n,16,16,tmpfs,8c3619df1111,matched/individual.json,1.006182758,1.456196257,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",only-depth -n,32,32,tmpfs,8c3619df1111,matched/individual.json,1.104309957,1.325865011,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",base-depth,1,1,tmpfs,8c3619df1111,matched/base.json,9.474735810,11.936165045,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",base-depth,8,8,tmpfs,8c3619df1111,matched/base.json,2.273445128,2.502800350,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",base-depth,16,16,tmpfs,8c3619df1111,matched/base.json,2.098982771,2.204925653,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",base-depth,32,32,tmpfs,8c3619df1111,matched/base.json,2.117632096,2.578178172,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",base-depth -m,1,1,tmpfs,8c3619df1111,matched/mates.json,10.902003171,16.860679265,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",base-depth -m,8,8,tmpfs,8c3619df1111,matched/mates.json,2.416455498,3.373354560,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",base-depth -m,16,16,tmpfs,8c3619df1111,matched/mates.json,2.208729216,3.082240439,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",base-depth -m,32,32,tmpfs,8c3619df1111,matched/mates.json,2.164535770,3.194881957,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",merge-adjacent (BGZF),1,1,tmpfs,8c3619df1111,matched/merge.json,1.788755288,4.066812963,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",merge-adjacent (BGZF),8,8,tmpfs,8c3619df1111,matched/merge.json,1.087839622,2.916340782,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",merge-adjacent (BGZF),16,16,tmpfs,8c3619df1111,matched/merge.json,0.977157573,2.887983811,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",merge-adjacent (BGZF),32,32,tmpfs,8c3619df1111,matched/merge.json,0.928485598,2.699289818,,,,,,,
+"Chromosome 20 and its TSV, matched CPU limits",merge-adjacent (plain),1,1,tmpfs,8c3619df1111,matched/serial.json,0.858778477,2.047966338,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth,1,1,tmpfs,304a2dbfaf31,rivals/only.json,4.369485618,4.598624894,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth,8,8,tmpfs,304a2dbfaf31,rivals/only.json,0.709105782,0.967400442,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth,16,16,tmpfs,304a2dbfaf31,rivals/only.json,0.420222381,0.746994323,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth,32,32,tmpfs,304a2dbfaf31,rivals/only.json,0.459275567,0.743668358,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth -x,1,1,tmpfs,304a2dbfaf31,rivals/fast.json,4.382179361,4.580694372,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth -x,8,8,tmpfs,304a2dbfaf31,rivals/fast.json,0.700971999,0.967611628,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth -x,16,16,tmpfs,304a2dbfaf31,rivals/fast.json,0.410067013,0.724745481,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth -x,32,32,tmpfs,304a2dbfaf31,rivals/fast.json,0.447676201,0.743837429,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth -m,1,1,tmpfs,304a2dbfaf31,rivals/pairs.json,4.737039122,4.718173937,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth -m,8,8,tmpfs,304a2dbfaf31,rivals/pairs.json,0.957388918,1.032661923,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth -m,16,16,tmpfs,304a2dbfaf31,rivals/pairs.json,0.689158022,0.803039470,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth -m,32,32,tmpfs,304a2dbfaf31,rivals/pairs.json,0.640105192,0.730152510,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth -n,1,1,tmpfs,304a2dbfaf31,rivals/individual.json,5.951265830,5.807638056,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth -n,8,8,tmpfs,304a2dbfaf31,rivals/individual.json,0.998993410,1.437997330,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth -n,16,16,tmpfs,304a2dbfaf31,rivals/individual.json,1.008352052,1.431749637,,,,,,,
+Matched CPUs before byte interning and decimal pairs,only-depth -n,32,32,tmpfs,304a2dbfaf31,rivals/individual.json,1.120048847,1.347146847,,,,,,,
+Matched CPUs before byte interning and decimal pairs,base-depth,1,1,tmpfs,304a2dbfaf31,rivals/base.json,9.424149464,11.916660065,,,,,,,
+Matched CPUs before byte interning and decimal pairs,base-depth,8,8,tmpfs,304a2dbfaf31,rivals/base.json,2.254250427,2.435458539,,,,,,,
+Matched CPUs before byte interning and decimal pairs,base-depth,16,16,tmpfs,304a2dbfaf31,rivals/base.json,2.086460988,2.200229648,,,,,,,
+Matched CPUs before byte interning and decimal pairs,base-depth,32,32,tmpfs,304a2dbfaf31,rivals/base.json,2.123330272,2.468387846,,,,,,,
+Matched CPUs before byte interning and decimal pairs,base-depth -m,1,1,tmpfs,304a2dbfaf31,rivals/mates.json,10.676931994,16.945722670,,,,,,,
+Matched CPUs before byte interning and decimal pairs,base-depth -m,8,8,tmpfs,304a2dbfaf31,rivals/mates.json,2.417888860,3.438042301,,,,,,,
+Matched CPUs before byte interning and decimal pairs,base-depth -m,16,16,tmpfs,304a2dbfaf31,rivals/mates.json,2.216842911,3.111300757,,,,,,,
+Matched CPUs before byte interning and decimal pairs,base-depth -m,32,32,tmpfs,304a2dbfaf31,rivals/mates.json,2.177955229,3.185000580,,,,,,,
+Matched CPUs before byte interning and decimal pairs,merge-adjacent (BGZF),1,1,tmpfs,304a2dbfaf31,rivals/merge.json,1.814423551,4.051192442,,,,,,,
+Matched CPUs before byte interning and decimal pairs,merge-adjacent (BGZF),8,8,tmpfs,304a2dbfaf31,rivals/merge.json,1.094054902,2.907850536,,,,,,,
+Matched CPUs before byte interning and decimal pairs,merge-adjacent (BGZF),16,16,tmpfs,304a2dbfaf31,rivals/merge.json,0.980801461,2.861432744,,,,,,,
+Matched CPUs before byte interning and decimal pairs,merge-adjacent (BGZF),32,32,tmpfs,304a2dbfaf31,rivals/merge.json,0.932282095,2.706627342,,,,,,,
+Matched CPUs before byte interning and decimal pairs,merge-adjacent (plain),1,1,tmpfs,304a2dbfaf31,rivals/serial.json,0.859162176,2.019569804,,,,,,,
+"Whole genome, earlier build, null output",only-depth,1,32,null,40688fff02d6,genome/only.json,218.673964111,206.475589771,,,,,,236.254424329,
+"Whole genome, earlier build, null output",only-depth,16,32,null,40688fff02d6,genome/only.json,28.021713466,27.010056958,,,,,,36.531307747,
+"Whole genome, earlier build, null output",only-depth,32,32,null,40688fff02d6,genome/only.json,23.414931464,25.614102472,,,,,,35.270915998,
+"Chromosome 20 BAM, eight builds at 32 threads",only-depth,32,32,tmpfs,ec2ef485ed3f,full/only.json,0.676138772,0.735516301,,0.871135047,1.234731554,1.063666039,10.196408024,1.044434355,10.318702654
+"Chromosome 20 BAM, eight builds at 32 threads",only-depth -x,32,32,tmpfs,ec2ef485ed3f,full/fast.json,0.660136543,0.709888512,,0.864407568,1.250408001,1.045923929,10.332234775,1.051999287,10.196849303
+"Chromosome 20 BAM, eight builds at 32 threads",only-depth -m,32,32,tmpfs,ec2ef485ed3f,full/pairs.json,0.705301383,0.732487061,,0.887131130,1.224960935,1.088244936,9.942407308,1.082206456,10.085745555
+"Chromosome 20 BAM, eight builds at 32 threads",base-depth,32,32,tmpfs,ec2ef485ed3f,full/base.json,2.255767947,2.547487917,,3.847295622,4.080020551,4.470128320,28.320036940,4.464325719,4.439470443
+"Chromosome 20 BAM, eight builds at 32 threads",base-depth -m,32,32,tmpfs,ec2ef485ed3f,full/mates.json,2.724824576,3.201378659,,4.429801197,4.689220602,4.951106644,49.397070132,4.991516894,4.937626866
+"Chromosome 20 and its TSV, original scaling run",only-depth,1,32,tmpfs,ec2ef485ed3f,only.json,5.094154327,,,,,,,5.383949682,17.180251035
+"Chromosome 20 and its TSV, original scaling run",only-depth,8,32,tmpfs,ec2ef485ed3f,only.json,1.111958289,,,,,,,1.289596402,9.048075486
+"Chromosome 20 and its TSV, original scaling run",only-depth,16,32,tmpfs,ec2ef485ed3f,only.json,0.722567348,,,,,,,1.054965214,9.188257958
+"Chromosome 20 and its TSV, original scaling run",only-depth,32,32,tmpfs,ec2ef485ed3f,only.json,0.671715608,,,,,,,1.051749842,10.340818395
+"Chromosome 20 and its TSV, original scaling run",only-depth -x,1,32,tmpfs,ec2ef485ed3f,fast.json,5.028294315,,,,,,,5.347148719,15.831162011
+"Chromosome 20 and its TSV, original scaling run",only-depth -x,8,32,tmpfs,ec2ef485ed3f,fast.json,1.088324362,,,,,,,1.282874783,8.939203646
+"Chromosome 20 and its TSV, original scaling run",only-depth -x,16,32,tmpfs,ec2ef485ed3f,fast.json,0.706831104,,,,,,,1.012210943,9.277769187
+"Chromosome 20 and its TSV, original scaling run",only-depth -x,32,32,tmpfs,ec2ef485ed3f,fast.json,0.657088748,,,,,,,1.033408922,10.141908200
+"Chromosome 20 and its TSV, original scaling run",only-depth -m,1,32,tmpfs,ec2ef485ed3f,pairs.json,5.339801706,,,,,,,5.537675999,17.279693185
+"Chromosome 20 and its TSV, original scaling run",only-depth -m,8,32,tmpfs,ec2ef485ed3f,pairs.json,1.172398725,,,,,,,1.340758729,8.451469569
+"Chromosome 20 and its TSV, original scaling run",only-depth -m,16,32,tmpfs,ec2ef485ed3f,pairs.json,0.785878850,,,,,,,1.031491338,9.406551457
+"Chromosome 20 and its TSV, original scaling run",only-depth -m,32,32,tmpfs,ec2ef485ed3f,pairs.json,0.687817365,,,,,,,1.085843484,9.776433010
+"Chromosome 20 and its TSV, original scaling run",only-depth -n,1,32,tmpfs,ec2ef485ed3f,individual.json,6.249166333,,,,,,,6.410884478,36.700055867
+"Chromosome 20 and its TSV, original scaling run",only-depth -n,8,32,tmpfs,ec2ef485ed3f,individual.json,1.312346491,,,,,,,1.906162826,25.015356614
+"Chromosome 20 and its TSV, original scaling run",only-depth -n,16,32,tmpfs,ec2ef485ed3f,individual.json,1.181994844,,,,,,,1.830098290,25.684737617
+"Chromosome 20 and its TSV, original scaling run",only-depth -n,32,32,tmpfs,ec2ef485ed3f,individual.json,1.077398392,,,,,,,1.927968894,26.756391862
+"Chromosome 20 and its TSV, original scaling run",base-depth,1,32,tmpfs,ec2ef485ed3f,base.json,10.943453863,,,,,,,30.398691673,31.702946890
+"Chromosome 20 and its TSV, original scaling run",base-depth,8,32,tmpfs,ec2ef485ed3f,base.json,2.436725791,,,,,,,6.726749525,6.792525759
+"Chromosome 20 and its TSV, original scaling run",base-depth,16,32,tmpfs,ec2ef485ed3f,base.json,2.184412253,,,,,,,4.243057891,4.335783087
+"Chromosome 20 and its TSV, original scaling run",base-depth,32,32,tmpfs,ec2ef485ed3f,base.json,2.217987698,,,,,,,4.383833127,4.489530502
+"Chromosome 20 and its TSV, original scaling run",base-depth -m,1,32,tmpfs,ec2ef485ed3f,mates.json,17.724625016,,,,,,,35.402297484,36.168999364
+"Chromosome 20 and its TSV, original scaling run",base-depth -m,8,32,tmpfs,ec2ef485ed3f,mates.json,3.802330821,,,,,,,7.628416891,7.702538353
+"Chromosome 20 and its TSV, original scaling run",base-depth -m,16,32,tmpfs,ec2ef485ed3f,mates.json,2.834949198,,,,,,,4.858791237,4.842421783
+"Chromosome 20 and its TSV, original scaling run",base-depth -m,32,32,tmpfs,ec2ef485ed3f,mates.json,2.729982753,,,,,,,4.879582912,4.864453678
+"Chromosome 20 and its TSV, original scaling run",merge-adjacent (BGZF),1,32,tmpfs,ec2ef485ed3f,merge.json,1.886833950,,,,,,,4.605549708,6.577570412
+"Chromosome 20 and its TSV, original scaling run",merge-adjacent (BGZF),8,32,tmpfs,ec2ef485ed3f,merge.json,1.166085241,,,,,,,4.179318059,4.599801314
+"Chromosome 20 and its TSV, original scaling run",merge-adjacent (BGZF),16,32,tmpfs,ec2ef485ed3f,merge.json,1.048724358,,,,,,,4.127846933,4.472288428
+"Chromosome 20 and its TSV, original scaling run",merge-adjacent (BGZF),32,32,tmpfs,ec2ef485ed3f,merge.json,0.952146739,,,,,,,4.136928067,4.525176506
+"Chromosome 20 and its TSV, original scaling run",merge-adjacent (plain),1,32,tmpfs,ec2ef485ed3f,serial.json,0.911446844,,,,,,,4.124723911,4.620836853
+10 Mb BAM,only-depth,1,32,tmpfs,ec2ef485ed3f,ports/bam-only.json,0.715365591,0.627861209,0.663943623,0.824923071,0.881200116,0.932372836,5.341628838,,
+10 Mb BAM,only-depth,8,32,tmpfs,ec2ef485ed3f,ports/bam-only.json,0.189335395,0.145594271,0.149794591,0.222267132,0.248542452,0.258073662,2.322742951,,
+10 Mb BAM,only-depth,16,32,tmpfs,ec2ef485ed3f,ports/bam-only.json,0.153629911,0.133254910,0.151187710,0.200824525,0.260576189,0.286759769,2.625337707,,
+10 Mb BAM,only-depth,32,32,tmpfs,ec2ef485ed3f,ports/bam-only.json,0.168477705,0.120653726,0.147450312,0.225787588,0.286539187,0.393132040,3.391907934,,
+10 Mb BAM,base-depth,1,32,tmpfs,ec2ef485ed3f,ports/bam-base.json,1.589127521,1.639257636,1.918834950,3.330380743,4.649625133,4.990873452,8.356754443,,
+10 Mb BAM,base-depth,8,32,tmpfs,ec2ef485ed3f,ports/bam-base.json,0.488197919,0.519064931,0.757326905,0.997465862,1.251398648,1.298358185,5.079372453,,
+10 Mb BAM,base-depth,16,32,tmpfs,ec2ef485ed3f,ports/bam-base.json,0.490674086,0.568483578,0.829685973,0.914710823,1.020264641,1.121238670,5.560750695,,
+10 Mb BAM,base-depth,32,32,tmpfs,ec2ef485ed3f,ports/bam-base.json,0.537225441,0.599068629,0.859062606,0.923237540,1.041173995,1.185269115,7.432639274,,
+10 Mb CRAM with FASTA,only-depth,1,32,tmpfs,ec2ef485ed3f,cram/cram-only.json,0.850301336,0.692404809,0.813489810,,1.970636423,3.068625608,6.229206774,,
+10 Mb CRAM with FASTA,only-depth,8,32,tmpfs,ec2ef485ed3f,cram/cram-only.json,0.225171389,0.280791523,0.289016003,,0.557910805,0.760952572,2.559060317,,
+10 Mb CRAM with FASTA,only-depth,16,32,tmpfs,ec2ef485ed3f,cram/cram-only.json,0.177483791,0.279325574,0.311827539,,0.461618018,0.627852612,2.776182482,,
+10 Mb CRAM with FASTA,only-depth,32,32,tmpfs,ec2ef485ed3f,cram/cram-only.json,0.189197145,0.362264699,0.386104550,,0.510714879,0.745775992,3.581534916,,
+10 Mb CRAM with FASTA,base-depth,1,32,tmpfs,ec2ef485ed3f,cram/cram-base.json,2.952890416,1.935107968,2.738022285,,5.967367421,7.205042792,9.622830339,,
+10 Mb CRAM with FASTA,base-depth,8,32,tmpfs,ec2ef485ed3f,cram/cram-base.json,0.770191959,0.723256492,1.051051454,,1.629938104,1.839238268,5.448552909,,
+10 Mb CRAM with FASTA,base-depth,16,32,tmpfs,ec2ef485ed3f,cram/cram-base.json,0.745260673,0.768745143,1.059318922,,1.246363873,1.461402722,5.787771697,,
+10 Mb CRAM with FASTA,base-depth,32,32,tmpfs,ec2ef485ed3f,cram/cram-base.json,0.752224629,0.879534507,1.183959863,,1.317206999,1.549614272,7.700146002,,
+10 Mb CRAM without FASTA,only-depth,1,32,tmpfs,ec2ef485ed3f,free/only.json,0.986141834,,,,,2.626680749,6.398161094,,
+10 Mb CRAM without FASTA,only-depth,8,32,tmpfs,ec2ef485ed3f,free/only.json,0.256768767,,,,,0.682252208,2.701679355,,
+10 Mb CRAM without FASTA,only-depth,16,32,tmpfs,ec2ef485ed3f,free/only.json,0.200672494,,,,,0.578748082,2.975429145,,
+10 Mb CRAM without FASTA,only-depth,32,32,tmpfs,ec2ef485ed3f,free/only.json,0.231367683,,,,,0.699759848,3.739801564,,
+10 Mb CRAM without FASTA,base-depth,1,32,tmpfs,ec2ef485ed3f,free/base.json,2.976503060,,,,,6.630255197,9.641592874,,
+10 Mb CRAM without FASTA,base-depth,8,32,tmpfs,ec2ef485ed3f,free/base.json,0.780811987,,,,,1.778523269,5.423759901,,
+10 Mb CRAM without FASTA,base-depth,16,32,tmpfs,ec2ef485ed3f,free/base.json,0.747048909,,,,,1.417918176,5.706497549,,
+10 Mb CRAM without FASTA,base-depth,32,32,tmpfs,ec2ef485ed3f,free/base.json,0.757067229,,,,,1.508167709,7.663643113,,
+"Dense 100 kb BAM, mates and BGZF",only-depth -m (BGZF),1,32,tmpfs,ec2ef485ed3f,ports/spike-only.json,0.045004252,0.048540787,0.046224607,0.110612348,0.089890571,0.308717732,2.463632059,,
+"Dense 100 kb BAM, mates and BGZF",only-depth -m (BGZF),8,32,tmpfs,ec2ef485ed3f,ports/spike-only.json,0.044274421,0.049849384,0.048802430,0.082759748,0.067417711,0.110688169,0.591346509,,
+"Dense 100 kb BAM, mates and BGZF",only-depth -m (BGZF),16,32,tmpfs,ec2ef485ed3f,ports/spike-only.json,0.047785707,0.050793045,0.051753438,0.091922326,0.074970548,0.142928263,0.616752939,,
+"Dense 100 kb BAM, mates and BGZF",only-depth -m (BGZF),32,32,tmpfs,ec2ef485ed3f,ports/spike-only.json,0.053672942,0.050614783,0.058295193,0.115940447,0.102658175,0.243655425,1.491143293,,
+"Dense 100 kb BAM, mates and BGZF",base-depth -m (BGZF),1,32,tmpfs,ec2ef485ed3f,ports/spike-base.json,0.074920707,0.077711703,0.086234947,0.404380343,0.383130098,0.390824676,3.973532251,,
+"Dense 100 kb BAM, mates and BGZF",base-depth -m (BGZF),8,32,tmpfs,ec2ef485ed3f,ports/spike-base.json,0.072018261,0.071184999,0.082219784,0.361342852,0.344084769,0.367710680,4.580658347,,
+"Dense 100 kb BAM, mates and BGZF",base-depth -m (BGZF),16,32,tmpfs,ec2ef485ed3f,ports/spike-base.json,0.071664617,0.074758507,0.087685524,0.369914924,0.332689285,0.398274014,5.102339821,,
+"Dense 100 kb BAM, mates and BGZF",base-depth -m (BGZF),32,32,tmpfs,ec2ef485ed3f,ports/spike-base.json,0.079547149,0.073480340,0.093605710,0.360812067,0.337705093,0.455130891,6.454195416,,
+"First million TSV rows, BGZF",merge-adjacent (BGZF),1,32,tmpfs,ec2ef485ed3f,ports/merge.json,0.095568802,0.200420063,0.197525456,0.796757550,0.214122840,0.214294003,0.313506526,,
+"First million TSV rows, BGZF",merge-adjacent (BGZF),4,32,tmpfs,ec2ef485ed3f,ports/merge.json,0.070897853,0.171918654,0.173461148,0.710036794,0.214322484,0.207158762,0.215770030,,
+"First million TSV rows, BGZF",merge-adjacent (BGZF),8,32,tmpfs,ec2ef485ed3f,ports/merge.json,0.061109627,0.156043691,0.160046422,0.710390549,0.225960210,0.196756395,0.216873394,,
+"First million TSV rows, BGZF",merge-adjacent (BGZF),16,32,tmpfs,ec2ef485ed3f,ports/merge.json,0.060412659,0.147515231,0.143605140,0.705382127,0.234113026,0.195533901,0.218080159,,
+"First million TSV rows, BGZF",merge-adjacent (BGZF),32,32,tmpfs,ec2ef485ed3f,ports/merge.json,0.060462999,0.138236301,0.137962197,0.718740244,0.247682790,0.201359067,0.222031970,,
+"All 20.7 million TSV rows, plain",merge-adjacent (plain),1,32,tmpfs,ec2ef485ed3f,ports/serial.json,0.941616187,1.824668456,1.855534746,14.958289409,4.606474921,4.119997551,4.468493056,,
+Single 1 Mb BED interval on chromosome 1,base-depth,32,32,tmpfs,1c637329dab0,region/base.json,0.347813924,9.469192290,,,,3.581535145,11.938567023,3.389035226,2.783047599
+Single 1 Mb BED interval on chromosome 1,base-depth -m,32,32,tmpfs,1c637329dab0,region/mates.json,0.538932122,19.420425334,,,,3.550203099,53.586434032,3.439550468,3.314710589

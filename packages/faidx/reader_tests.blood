@@ -1,0 +1,76 @@
+namespace faidx
+
+test "fetch exact FASTQ ranges across a split CRLF on plain and indexed BGZF files" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let sample: Vec<u8> = b"@a\r\nATgc\r\nGcaT\r\nT\r\n+\r\nABCD\r\nEFGH\r\nI\r\n"
+        let fai: Vec<u8> = b"a\t9\t4\t4\t6\t22\r\n"
+        for compressed in [false, true] {
+            let path = dir.join(if compressed { "reads.fq.gz" } else { "reads.fq" })?
+            std.sys.Fs.write("$path.fai", fai)?
+            if compressed {
+                let w = bgzf.Writer.create(path, 2)?
+                let gzi: Vec<u8> = []
+                gzi.push_u64_le(2)
+                try {
+                    w.write(sample.view_of()[..9])?
+                    w.flush()?
+                    gzi.push_u64_le(bgzf.block_address(w.tell()?))
+                    gzi.push_u64_le(9)
+                    w.write(sample.view_of()[9..26])?
+                    w.flush()?
+                    gzi.push_u64_le(bgzf.block_address(w.tell()?))
+                    gzi.push_u64_le(26)
+                    w.write(sample.view_of()[26..])?
+                } catch { e => { w.abort(); fail e } }
+                w.close()?
+                std.sys.Fs.write("$path.gzi", gzi)?
+            } else { std.sys.Fs.write(path, sample)? }
+            let r = Reader.open(path)?
+            defer r.close_quiet()
+            assert r.index().len() == 1
+            let out = std.bytes.Bytes.new()
+            for i in 0..10 {
+                for j in i..10 {
+                    r.fetch("a", i, j, mut out)?
+                    assert bstr.equal(out, b"ATgcGcaTT"[i..j])
+                    r.fetch_quality("a", i, j, mut out)?
+                    assert bstr.equal(out, b"ABCDEFGHI"[i..j])
+                }
+            }
+        }
+    }
+}
+
+test "invalid ranges and truncated input clear results and leave the reader usable" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("data.fa")?
+        let data: Vec<u8> = b">a\nACGT\nTA"
+        let fai: Vec<u8> = b"a\t7\t3\t4\t5\nb\t2\t3\t1\t2\n"
+        std.sys.Fs.write(path, data)?
+        std.sys.Fs.write("$path.fai", fai)?
+        let r = Reader.open(path)?
+        defer r.close_quiet()
+        let out = std.bytes.Bytes.new()
+        r.fetch_id(0, 1, 5, mut out)?
+        assert bstr.equal(out, "CGTT")
+        try { r.fetch("no", 0, 1, mut out)?; assert false }
+        catch { Error.Unknown => assert out.len() == 0, e => fail e }
+        try { r.fetch("a", 0, 8, mut out)?; assert false }
+        catch { Error.Bounds => assert out.len() == 0, e => fail e }
+        try { r.fetch("a", 2, 1, mut out)?; assert false }
+        catch { Error.Bounds => assert out.len() == 0, e => fail e }
+        try { r.fetch_quality("a", 1, 1, mut out)?; assert false }
+        catch { Error.NoQuality => assert out.len() == 0, e => fail e }
+        try { r.fetch("b", 0, 2, mut out)?; assert false }
+        catch { Error.Data => assert out.len() == 0, e => fail e }
+        try { r.fetch("a", 0, 7, mut out)?; assert false }
+        catch { Error.Data => assert out.len() == 0, e => fail e }
+        assert out.len() == 0
+        r.fetch_id(0, 0, 6, mut out)?
+        assert bstr.equal(out, "ACGTTA")
+    }
+}

@@ -1,0 +1,76 @@
+namespace seqair
+
+priv fn sample() -> Vec<u8> {
+    let buf = Vec.filled<u8>(32, 0)
+    buf.put_u32_le(4, 17)
+    buf[8] = 3
+    buf[9] = 60
+    buf[12] = 4
+    buf[16] = 5
+    buf.put_u32_le(20, std.u32.MAX)
+    buf.put_u32_le(24, std.u32.MAX)
+    buf.push_bytes(b"r1\x00")
+    for w in [32u32, 17, 19, 39] { buf.push_u32_le(w) }
+    buf.push_bytes(b"\x12\x48\xf0\x00\x0a\x14\x20\xff")
+    buf
+}
+
+test "unaligned fields, odd sequence, missing mate, arrays and optional strings" {
+    let buf = sample()
+    let tags = b"AAZname\x00AAC\x01BBBI\x01\x00\x00\x00abcd"
+    buf.push_bytes(tags)
+    let record = parse_record(buf, 1)?
+    assert record.tid == 0 && record.pos == 17 && record.end == 22 && record.mate_tid == -1
+    assert record.mate_pos == -1 && record.mapq == 60 && record.cigar_len == 4
+    assert record.cigar(1) == 17 && record.cigar(3) == 39
+    assert bstr.equal(record.name(), "r1") && bstr.equal(record.aux(), tags)
+    for i in 0..5 {
+        assert record.base(i) == b"ACGTN"[i]
+        assert record.quality(i) == record.qualities()[i]
+    }
+    assert record.quality(4) == 255 && record.packed().len() == 3
+    assert bstr.equal(record.bytes(), buf)
+}
+
+test "every truncated body, invalid reference, bad name, CIGAR and array count" {
+    let buf = sample()
+    for i in 0..buf.len() {
+        let result = try parse_record(buf.view_of()[..i], 1)
+        assert result is .Err(_)
+    }
+    let invalid = try parse_record(buf, 0)
+    assert invalid is .Err(Error.Record)
+    buf[34] = 1
+    let bad_name = try parse_record(buf, 1)
+    assert bad_name is .Err(Error.Record)
+    buf[34] = 0
+    buf[35] = 47
+    let opcode = try parse_record(buf, 1)
+    assert opcode is .Err(Error.Cigar)
+    buf[35] = 16
+    let mismatch = try parse_record(buf, 1)
+    assert mismatch is .Err(Error.Cigar)
+    buf[35] = 32
+    buf.push_bytes(b"AABi\xff\xff\xff\xff")
+    let array = try parse_record(buf, 1)
+    assert array is .Err(Error.Auxiliary)
+}
+
+test "every BAM name length requires a sole terminal NUL" {
+    for n in 1u64..=255 {
+        let body = Vec.filled<u8>(32, 0)
+        body[8] = n.to_u8()
+        for _ in 1..n { body.push('q') }
+        body.push(0)
+        assert parse_record(body, 1)?.name().len() == n - 1
+        for i in 32..(31 + n) {
+            body[i] = 0
+            let embedded = try parse_record(body, 1)
+            assert embedded is .Err(Error.Record)
+            body[i] = 'q'
+        }
+        body[31 + n] = 'q'
+        let missing = try parse_record(body, 1)
+        assert missing is .Err(Error.Record)
+    }
+}

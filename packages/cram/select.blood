@@ -1,0 +1,65 @@
+namespace cram
+
+// A requested stream may share its external content ID with other
+// data series, an array length, or a tag. Only drop a whole descriptor
+// when its external inputs have no other users and it consumes no core bits.
+@inline
+priv fn external(e: Encoding) -> bool { e.kind == 1 || e.kind == 5 }
+
+priv fn exclusive(e: Encoding, users: std.Map<i32, u64>, expected: u64) -> bool {
+    if external(e) { return users.lookup(e.id).unwrap_or(0) == expected }
+    e.kind == 0 || (e.kind == 3 && e.count == 1) || (e.kind == 6 && e.width == 0)
+}
+
+priv fn omit(mut m: Map, users: std.Map<i32, u64>, index: u64) -> bool {
+    let e = m.descriptors[index]
+    if e.kind == 4 {
+        let len = m.descriptors[e.length]
+        let val = m.descriptors[e.value]
+        let shared = external(len) && external(val) && len.id == val.id
+        let n = if shared { 2u64 } else { 1u64 }
+        if !exclusive(len, users, n) || !exclusive(val, users, n) { return false }
+        if external(len) { m.omit.push(len.id) }
+        if external(val) && !shared { m.omit.push(val.id) }
+    } else {
+        if !exclusive(e, users, 1) { return false }
+        if external(e) { m.omit.push(e.id) }
+    }
+    // A descriptor may be referenced by multiple tag lists.
+    m.descriptors[index].kind = 0
+    true
+}
+
+priv fn select_fields(mut m: Map) {
+    if m.fields == .All { return }
+    let users = std.Map.new<i32, u64>()
+    for e in m.descriptors {
+        if external(e) {
+            let n = users.lookup(e.id).unwrap_or(0)
+            let _ = users.put(e.id, n + 1)
+        }
+    }
+    for i in 0..m.tags.len() {
+        let index = m.tags[i].index
+        if omit(mut m, users, index) { m.tags[i].index = 0 }
+    }
+    // Keep the lengths of insertions, clips and base runs for CIGAR
+    // reconstruction even when sequence bytes are unnecessary.
+    for key in [BA, BS, QS, QQ, RN] {
+        if key == RN && m.fields != .Spans { continue }
+        if !spans(m.fields) && !(m.fields == .Sequence && (key == QS || key == QQ)) { continue }
+        let index = m.series[key]
+        if omit(mut m, users, index) { m.series[key] = 0 }
+    }
+    m.omit.sort_unstable()
+}
+
+priv fn omitted(ids: [i32], id: i32) -> bool {
+    let lo: u64 = 0
+    let hi = ids.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if ids[mid] < id { lo = mid + 1 } else { hi = mid }
+    }
+    lo < ids.len() && ids[lo] == id
+}

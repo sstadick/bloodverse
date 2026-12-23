@@ -1,0 +1,20 @@
+Bloodverse is distributed under the MIT license in LICENSE.
+
+The package API and repository layout draw on Seth Stadick's Gooseverse,
+Mojoverse and Jaiverse. tests/differential.py and the Rust comparison program
+in tests/oracle and the benchmark adapter in bench/rebar draw on Jaiverse,
+copyright 2026 Seth Stadick (MIT).
+See packages/bstr/NOTICE and packages/bstr/LICENSE for byte-string sources.
+
+The SAM, BAM and CRAM readers, writers and codecs in packages/seqair, packages/cram,
+packages/cramcodecs and packages/alignments draw on goose-seqair and Seqair, copyright 2026 Seth Stadick and Pascal Hertleif. Their MIT
+license is in packages/seqair/LICENSE.
+
+The depth and merge commands follow the Rust and Goose Perbase implementations.
+See bins/perbase/LICENSE for the original Perbase license.
+
+https://github.com/sstadick/gooseverse
+https://github.com/sstadick/mojoverse
+https://github.com/sstadick/jaiverse
+https://github.com/sstadick/perbase
+https://github.com/sstadick/goose-perbase

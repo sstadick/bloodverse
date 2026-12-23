@@ -1,0 +1,6 @@
+Package {
+    name: "coverage_bench"
+    entry: "coverage_bench.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "coverage" }]
+}

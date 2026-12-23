@@ -1,0 +1,103 @@
+namespace opts
+
+/// One option with a canonical long name, optional ASCII short spelling
+/// and a switch to require one nonempty value.
+pub struct Spec {
+    pub name: str
+    pub short: u8 = 0
+    pub value: bool = false
+}
+
+/// A token in command-line order. An empty name denotes a positional.
+/// A named switch has an empty value.
+pub struct Item {
+    pub name: str
+    pub value: str
+}
+
+/// Invalid argument with a printable diagnostic.
+pub struct Error { pub message: str }
+
+/// Stateful parser for a fixed argument slice. Each option requiring
+/// a value may appear once. Switches can repeat.
+pub struct Parser {
+    priv specs: Vec<Spec>
+    priv seen: Vec<bool>
+    priv options: bool = true
+    priv at: u64 = 0
+    priv short: u64 = 0
+}
+
+/// Take ownership of the option descriptions. Use unique names without
+/// leading dashes and unique short spellings.
+pub fn Parser.new(move specs: Vec<Spec>) -> Parser {
+    let seen = Vec.filled<bool>(specs.len(), false)
+    Parser { specs, seen }
+}
+
+priv fn lookup(p: Parser, arg: str, short: u8, split: u64) -> u64 fails { Error } {
+    if short == 0 {
+        let key = arg[2..split]
+        for i in 0..p.specs.len() { if p.specs[i].name == key { return i } }
+    } else {
+        for i in 0..p.specs.len() { if p.specs[i].short == short { return i } }
+    }
+    fail Error { message: "unknown option $arg" }
+}
+
+/// Return the next positional, switch or named value. Pass the same
+/// argument slice on each call. Stop on the first error. A lone dash
+/// is positional and a double dash ends option handling.
+pub fn Parser.next(mut p: Parser, args: [str]) -> Option<Item> fails { Error } {
+    if p.at == args.len() { return .None }
+    if p.options && p.short == 0 && args[p.at] == "--" {
+        p.options = false
+        p.at += 1
+        if p.at == args.len() { return .None }
+    }
+    let arg = args[p.at]
+    if !p.options || !arg.starts_with("-") || arg == "-" {
+        p.at += 1
+        return .Some(Item { name: "", value: arg.clone() })
+    }
+    let bytes: [u8] = arg
+    let end: u64 = 0
+    let code: u8 = 0
+    if bytes[1] == '-' {
+        end = 2
+        while end < bytes.len() && bytes[end] != '=' { end += 1 }
+    } else {
+        let index = std.num.max(p.short, 1)
+        code = bytes[index]
+        if code == 0 || code >= 128 { fail Error { message: "invalid short option $arg" } }
+        end = index + 1
+    }
+    let id = lookup(p, arg, code, end)?
+    let name = p.specs[id].name.clone()
+    if !p.specs[id].value {
+        if end < bytes.len() {
+            if code == 0 || bytes[end] == '=' { fail Error { message: "--$name takes no value" } }
+            p.short = end
+        } else {
+            p.short = 0
+            p.at += 1
+        }
+        return .Some(Item { name, value: "" })
+    }
+    if p.seen[id] { fail Error { message: "duplicate --$name" } }
+    p.seen[id] = true
+    p.short = 0
+    p.at += 1
+    let value = if end < bytes.len() {
+        if bytes[end] == '=' { end += 1 }
+        arg[end..].clone()
+    } else {
+        if p.at == args.len() || (args[p.at].starts_with("-") && args[p.at] != "-") {
+            fail Error { message: "missing value for --$name (use --$name=VALUE for a leading dash)" }
+        }
+        p.at += 1
+        args[p.at - 1].clone()
+    }
+    if value.is_empty() { fail Error { message: "empty value for --$name" } }
+    .Some(Item { name, value })
+}

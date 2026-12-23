@@ -1,0 +1,32 @@
+namespace codec_example
+
+// One or more method, compressed size, decoded size and payload frames.
+priv fn convert(data: [u8]) needs { std.sys.Stdio, cramcodecs.External } fails { cramcodecs.Error, std.sys.IoError } {
+    let at: u64 = 0
+    let decoder = cramcodecs.Decoder.new(67108864)
+    let out: Vec<u8> = []
+    while at < data.len() {
+        if data.len() - at < 9 { fail cramcodecs.Error.Truncated }
+        let method = data[at]
+        let n = std.bytes.load_u32_le(data, at + 1).to_u64()
+        let size = std.bytes.load_u32_le(data, at + 5).to_u64()
+        at += 9
+        if n > data.len() - at { fail cramcodecs.Error.Truncated }
+        decoder.decode_with(method, data[at..at + n], size, mut out)?
+        std.sys.Stdio.write_out(out)?
+        at += n
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, cramextras.Native, cramextras.System } {
+        let raw = std.sys.Stdio.read_all_bytes(67108864) ?? return 1
+        try { convert(raw)?; 0 } catch {
+            std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$path: $kind"); 1 }
+            cramcodecs.Error.Truncated => { std.sys.Stdio.eprintln("truncated"); 1 }
+            cramcodecs.Error.Invalid => { std.sys.Stdio.eprintln("malformed"); 1 }
+            cramcodecs.Error.Unsupported => { std.sys.Stdio.eprintln("unsupported method"); 1 }
+            cramcodecs.Error.Limit => { std.sys.Stdio.eprintln("limit"); 1 }
+        }
+    }
+}

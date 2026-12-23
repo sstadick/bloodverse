@@ -1,0 +1,48 @@
+namespace io
+
+/// A borrowed read buffer. Access is pure. The source owner decides
+/// when to refill and which I/O capabilities that operation requires.
+pub trait BufRead {
+    fn unread(r: Self) -> [u8] from { r }
+    fn advance(mut r: Self, count: u64)
+}
+
+impl BufRead for Reader {
+    @inline
+    fn unread(r: Self) -> [u8] { r.buffer() }
+    @inline
+    fn advance(mut r: Self, count: u64) { r.consume(count) }
+}
+
+/// Find the byte count through delimiter (inclusive) without advancing. At EOF
+/// return the remaining length, possibly zero. The refill callback exposes
+/// at least n bytes unless EOF intervenes. Each byte is searched once.
+pub fn until_len<S: ?Discard + BufRead>(
+    mut source: S, delimiter: u8, request: (mut S, u64) -> () fails E
+) -> u64 fails E {
+    let checked: u64 = 0
+    loop {
+        let data = source.unread()
+        let found = bstr.find_byte(data[checked..], delimiter)
+        if found >= 0 { return checked + found.to_u64() + 1 }
+        checked = data.len()
+        request(mut source, checked + 1)?
+        if source.unread().len() == checked { return checked }
+    }
+}
+
+/// Advance up to n bytes without retaining them in memory. Short counts
+/// indicate EOF. The refill callback may read ahead.
+pub fn skip_with<S: ?Discard + BufRead>(
+    mut source: S, n: u64, request: (mut S, u64) -> () fails E
+) -> u64 fails E {
+    let left = n
+    while left != 0 {
+        if source.unread().len() == 0 { request(mut source, 1)? }
+        let count = std.num.min(source.unread().len(), left)
+        if count == 0 { break }
+        source.advance(count)
+        left -= count
+    }
+    n - left
+}

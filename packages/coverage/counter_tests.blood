@@ -1,0 +1,145 @@
+namespace coverage
+
+@overflow(wrap)
+priv fn random(mut state: u64) -> u64 {
+    state = state * 6364136223846793005 + 1442695040888963407
+    state >> 32
+}
+
+test "difference runs equal a per-position oracle across resets and page edges" {
+    let c = Counter.new(0)
+    let seed: u64 = 125
+    for size in [0u32, 1, 4095, 4096, 4097, 29013, 74, 9, 11000] {
+        c.reset(size)
+        let n = size.to_u64()
+        let counts = Vec.filled<u64>(n, 0)
+        for j in 0..512 {
+            let a = random(mut seed) % (n + 1)
+            let b = std.num.min(n, a + random(mut seed) % 413)
+            c.add(a.to_u32(), b.to_u32())
+            for i in a..b { counts[i] += 1 }
+        }
+        let next: u32 = 0
+        let last: u64 = std.u64.MAX
+        c.runs() { a, b, d =>
+            assert a == next && a < b && d != last
+            for i in a.to_u64()..b.to_u64() { assert counts[i] == d }
+            next = b
+            last = d
+        }
+        assert next == size && c.len() == size
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn reuse(mut c: Counter) {
+    c.reset(1000000000)
+    c.add(1, 8192)
+    c.add(8192, 999999999)
+    let n: u64 = 0
+    c.runs() { a, b, d =>
+        if n == 1 { assert a == 1 && b == 999999999 && d == 1 } else { assert d == 0 }
+        n += 1
+    }
+    assert n == 3
+}
+
+test "large sparse axes, cancelling endpoints and allocation-free reuse" {
+    let c = Counter.new(1000000000)
+    c.add(1, 8192)
+    c.add(8192, 999999999)
+    reuse(mut c)
+    reuse(mut c)
+    c.reset(0)
+    c.runs() { _, _, _ => assert false }
+}
+
+test "switching storage layouts, final positions, cancellation and callback errors" {
+    let c = Counter.new(0)
+    for length in [1048576u32, 1048577, 33, std.u32.MAX, 0, 71, 2100000] {
+        c.reset(length)
+        let n: u64 = 0
+        if length != 0 {
+            c.add(0, length - 1)
+            c.add(length - 1, length)
+            c.add(length, length)
+            let stop = try c.runs({ _, _, _ => fail std.NotFound {} })
+            assert stop is .Err(_)
+        }
+        c.runs() { a, b, d =>
+            assert a == 0 && b == length && d == 1
+            n += 1
+        }
+        assert (n == 1) == (length != 0)
+    }
+}
+
+test "large positive and negative endpoints stay exact through cancellation and reset" {
+    let c = Counter.new(15)
+    for i in 0..40000 { c.add(2, 6) }
+    for j in 0..2 {
+        let seen: u32 = 0
+        c.runs() { a, b, d =>
+            if a == 0 { assert b == 2 && d == 0 }
+            else if a == 2 { assert b == 6 && d == 40000 }
+            else { assert a == 6 && b == 15 && d == 0 }
+            seen += 1
+        }
+        assert seen == 3
+    }
+    for i in 0..40000 { c.add(6, 9) }
+    let pieces: u32 = 0
+    c.runs() { a, b, d =>
+        if a == 2 { assert b == 9 && d == 40000 }
+        else { assert d == 0 }
+        pieces += 1
+    }
+    assert pieces == 3
+    for i in 0..32768 { c.add(6, 15) }
+    pieces = 0
+    c.runs() { a, b, d =>
+        if a == 0 { assert b == 2 && d == 0 }
+        else if a == 2 { assert b == 6 && d == 40000 }
+        else if a == 6 { assert b == 9 && d == 72768 }
+        else { assert a == 9 && b == 15 && d == 32768 }
+        pieces += 1
+    }
+    assert pieces == 4
+    c.reset(4000000)
+    c.add(6, 7)
+    c.reset(7)
+    c.add(2, 6)
+    c.runs() { a, b, d =>
+        if a == 2 { assert b == 6 && d == 1 } else { assert d == 0 }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn sparse_groups(mut c: Counter) {
+    c.reset(1000003)
+    c.add(15, 16)
+    c.add(16, 17)
+    c.add(1000002, 1000003)
+    let total: u64 = 0
+    c.runs() { a, b, d =>
+        if d > 0 {
+            assert (a == 15 && b == 17) || (a == 1000002 && b == 1000003)
+            total += (b - a).to_u64() * d
+        }
+    }
+    assert total == 3
+}
+
+test "sparse groups and partial last vector reuse their storage" {
+    let c = Counter.new(1000003)
+    c.add(150, 1000002)
+    sparse_groups(mut c)
+    sparse_groups(mut c)
+    c.reset(1000005)
+    c.runs() { a, b, d => assert a == 0 && b == 1000005 && d == 0 }
+    c.add(1000004, 1000005)
+    c.runs() { a, b, d =>
+        if a == 0 { assert b == 1000004 && d == 0 }
+        else { assert a == 1000004 && b == 1000005 && d == 1 }
+    }
+}

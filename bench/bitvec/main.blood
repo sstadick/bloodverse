@@ -1,0 +1,101 @@
+namespace bitvec_bench
+
+priv const N: u64 = 1000000
+
+// Build two masks with different last bits. A black-box index prevents
+// hoisting the whole traversal out of the loop. No timed setup or mutation.
+@inline
+priv fn batch(reps: u64, run: |u64| -> u64) -> u64 {
+    let start = std.perf.now_ns()
+    for i in 0..reps { let _ = run((i & 1).black_box()).black_box() }
+    std.perf.now_ns() - start
+}
+
+priv fn pair(
+    name: str, reps: u64, check: u64, delta: u64, mine: |u64| -> u64, other: |u64| -> u64
+) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    assert mine(0) == check && other(0) == check
+    assert mine(1) == check + delta && other(1) == check + delta
+    let a: Vec<u64> = []
+    let b: Vec<u64> = []
+    for i in 0..11 {
+        if i % 2 == 0 {
+            a.push(batch(reps, mine))
+            b.push(batch(reps, other))
+        } else {
+            b.push(batch(reps, other))
+            a.push(batch(reps, mine))
+        }
+    }
+    a.sort()
+    b.sort()
+    let bytes = N / 8
+    let us = a[5]
+    let stock = b[5]
+    std.sys.Stdio.write_out("$name\t$bytes\t$reps\t$us\t$stock\t$check\n")?
+}
+
+priv fn sum_bits(v: bitvec.BitVec) -> u64 {
+    let total: u64 = 0
+    v.ones() { pos => total = total.wrapping_add(pos) }
+    total
+}
+
+priv fn sum_set(s: std.BitSet) -> u64 {
+    let total: u64 = 0
+    s.for_each_set() { pos => total = total.wrapping_add(pos) }
+    total
+}
+
+// Reading a position-specific value makes this callback closer to
+// consuming depth changes. Full words cannot become a sum of indices.
+priv fn gather_bits(v: bitvec.BitVec, weights: [u32]) -> u64 {
+    let total: u64 = 0
+    v.ones() { pos => total = total.wrapping_add(weights[pos].to_u64()) }
+    total
+}
+
+priv fn gather_set(s: std.BitSet, weights: [u32]) -> u64 {
+    let total: u64 = 0
+    s.for_each_set() { pos => total = total.wrapping_add(weights[pos].to_u64()) }
+    total
+}
+
+priv fn compare(step: u64, reps: u64, weights: [u32]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let vectors = [bitvec.BitVec.new(N), bitvec.BitVec.new(N)]
+    let sets = [std.BitSet.with_capacity(N), std.BitSet.with_capacity(N)]
+    for i in 0..2 {
+        let j: u64 = 0
+        while j < N - 1 {
+            let _ = vectors[i].set(j, true)
+            let _ = sets[i].set(j)
+            j += step
+        }
+    }
+    let _ = vectors[1].set(N - 1, true)
+    let _ = sets[1].set(N - 1)
+    let k = (N - 2) / step + 1
+    let sum = k * (k - 1) / 2 * step
+    let gathered: u64 = 0
+    for i in 0..k { gathered += weights[i * step].to_u64() }
+    pair("ones-$step", reps, sum, N - 1, { i => sum_bits(vectors[i]) }, { i => sum_set(sets[i]) })?
+    pair("gather-$step", reps, gathered, weights[N - 1].to_u64(),
+        { i => gather_bits(vectors[i], weights) }, { i => gather_set(sets[i], weights) })?
+    pair("count-$step", 1024, k, 1, { i => vectors[i].count_ones() }, { i => sets[i].count_ones() })?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            std.sys.Stdio.write_out("workload\tbytes\treps\tbitvec_ns\tstd_ns\tcheck\n")?
+            let rng = std.rand.seeded(7364)
+            let weights = Vec.with_capacity<u32>(N)
+            for i in 0..N { weights.push(rng.below(100000).to_u32()) }
+            compare(1, 8, weights)?
+            compare(2, 16, weights)?
+            compare(64, 128, weights)?
+            compare(4096, 512, weights)?
+            0
+        } catch { std.sys.IoError { .. } => 1 }
+    }
+}

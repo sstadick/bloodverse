@@ -1,0 +1,29 @@
+namespace bstr
+
+test "limited split and borrowed views" {
+    let s = ",a,b,"
+    let it = splitn_str(s, ",", 3)
+    if it.next() is .Some(v) { assert v.len() == 0 } else { assert false }
+    if it.next() is .Some(v) { assert equal(v, "a") } else { assert false }
+    if it.next() is .Some(v) { assert equal(v, "b,") } else { assert false }
+    assert it.next().is_none()
+    assert it.next().is_none()
+    if rsplit_once_str(s, ",") is .Some(parts) {
+        let (left, right) = parts
+        assert equal(left, ",a,b") && right.len() == 0
+    } else { assert false }
+}
+
+test "empty separators even within a scalar" {
+    let count: u64 = 0
+    let it = rsplit_str("é", "")
+    while it.next() is .Some(v) { count += v.len() + 10 }
+    assert count == 42
+    let i: u64 = 0
+    let hits = find_iter("é", "")
+    while hits.next() is .Some(at) {
+        assert at == i
+        i += 1
+    }
+    assert i == 3
+}

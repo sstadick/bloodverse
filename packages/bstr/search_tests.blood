@@ -1,0 +1,53 @@
+namespace bstr
+
+test "arbitrary bytes and separators" {
+    let s = b"a\x00bc\xff!"
+    assert find_byte(s, 0) == 1
+    assert memchr(255, s) == 4
+    assert rfind_byte(s, 0) == 1
+    assert memrchr(123, s) == -1
+    assert find_byteset(s, b"b\xff") == 2
+    assert rfind_byteset(s, b"b\xff") == 4
+    assert find_not_byteset(s, "ab") == 1
+    assert rfind_not_byteset(s, "!") == 4
+    assert equal(s, s)
+    assert starts_with_str(s, "a")
+    assert ends_with_str(s, "!")
+}
+
+test "equality includes both sides of every vector boundary" {
+    let a = std.bytes.Bytes.zeroed(580)
+    let b = std.bytes.Bytes.zeroed(580)
+    for n in 0..529 {
+        let s = a.view_range(17, n + 17)
+        assert equal(s, b.view_range(1, n + 1))
+        assert !equal(s, b.view_range(1, n + 2))
+        for i in 0..n {
+            b.set(i + 1, 1)
+            assert !equal(s, b.view_range(1, n + 1))
+            b.set(i + 1, 0)
+        }
+    }
+}
+
+test "short byte sets choose the first real hit in each direction" {
+    // XORing 0x5d with 0x5c produces 1. In a word probe, subtracting
+    // from a hit can borrow into all following lanes of this value.
+    let buf = repeatn("]", 64)
+    for n in 1..=32 {
+        let base = 32 - n
+        for i in 0..n {
+            buf.set(base + i, 0x5c)
+            let data = buf.view_range(base, base + n)
+            assert find_byte(data, 0x5c) == i.to_i64()
+            assert rfind_byte(data, 0x5c) == i.to_i64()
+            assert memchr2(0xff, 0x5c, data) == i.to_i64()
+            assert memrchr2(0x5c, 0xff, data) == i.to_i64()
+            assert memchr3(0, 0x5c, 255, data) == i.to_i64()
+            assert memrchr3(0, 255, 0x5c, data) == i.to_i64()
+            assert find_byteset(data, b"\x00\x01\xff\x5c") == i.to_i64()
+            assert rfind_byteset(data, b"\x00\x01\xff\x5c") == i.to_i64()
+            buf.set(base + i, 0x5d)
+        }
+    }
+}

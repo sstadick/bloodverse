@@ -1,0 +1,67 @@
+namespace seqair
+
+// The uncached parser is the oracle even when an edit at an early NUL
+// happens to produce another well-formed set of optional fields.
+priv fn compare_layout(data: [u8], mut plans: [TagLayout]) {
+    let expected = try parse_record(data, 1)
+    let actual = try parse_body(data, 1, mut plans)
+    match expected {
+        .Err(e) => {
+            let .Err(other) = actual else { assert false; return }
+            assert e == other
+        }
+        .Ok(x) => {
+            let .Ok(y) = actual else { assert false; return }
+            assert x.cigar_len == y.cigar_len && x.end == y.end
+            assert bstr.equal(x.aux(), y.aux()) && bstr.equal(x.bytes(), y.bytes())
+        }
+    }
+}
+
+test "cached tag validation checks every lane, length collision and terminator" {
+    let plans = tag_layouts()
+    let data = sample()
+    let aux = data.len()
+    for width in 4..145 {
+        data.truncate(aux)
+        data.push_bytes(if (width & 1) == 1 { b"XAZ" } else { b"XAH" })
+        data.resize_u8(aux + width - 1, '1')
+        data.push(0)
+        for repeat in 0..9 { compare_layout(data, mut plans.view_of_mut()) }
+        for k in aux..data.len() {
+            let save = data[k]
+            data[k] = if save == 0 { 1 } else { 0 }
+            compare_layout(data, mut plans.view_of_mut())
+            data[k] = save
+            compare_layout(data, mut plans.view_of_mut())
+        }
+    }
+}
+
+test "changes to scalar tags, ignored payloads, arrays and long CG replace layouts safely" {
+    let data = sample()
+    let aux = data.len()
+    data.push_bytes(b"XAc\x00XBZabc\x00XCi\x00\x00\x00\x00XDH11\x00XEd\x00\x01\x02\x03\x04\x05\x06\x07")
+    let plans = tag_layouts()
+    for k in aux..data.len() {
+        let save = data[k]
+        for c in [0u8, 1, 'B', 'C', 'S', 'H', 'Z', 255] {
+            data[k] = c
+            compare_layout(data, mut plans.view_of_mut())
+            data[k] = save
+            compare_layout(data, mut plans.view_of_mut())
+        }
+    }
+    for n in 0..18 {
+        data.truncate(aux)
+        data.push_bytes(b"XYBI\x01\x00\x00\x00\x00\x00\x00\x00")
+        compare_layout(data, mut plans.view_of_mut())
+        data[aux + 4] = 2
+        compare_layout(data, mut plans.view_of_mut())
+        data.truncate(aux)
+        data.push_bytes(b"AAZabcdefgh\x00")
+        compare_layout(data, mut plans.view_of_mut())
+    }
+    let long = long_record()
+    compare_layout(long, mut plans.view_of_mut())
+}

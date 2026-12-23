@@ -1,0 +1,76 @@
+namespace benchmarks
+
+// Each operation writes 2,048 pairs into a retained buffer. The inputs
+// for the general writer can move in either direction. A fresh cursor
+// per batch can reuse digits across adjacent coordinates.
+priv fn field_pair(name: str, first: [u64], last: [u64], adjacent: bool, reuse: bool)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let expected = std.bytes.Bytes.new()
+    for i in 0..first.len() {
+        expected.push_u64(first[i])
+        expected.push_byte('\t')
+        expected.push_u64(last[i])
+    }
+    let n = expected.len()
+    let ours = std.bytes.Bytes.with_capacity(n + 8)
+    let stock = std.bytes.Bytes.with_capacity(n + 8)
+    pair(name, expected, { data =>
+        ours.clear()
+        if adjacent {
+            let cursor = bstr.DecimalCursor.new()
+            for i in n - data.len()..first.len() {
+                cursor.adjacent(mut ours, first[i], '\t')
+            }
+        } else if reuse {
+            let cursor = bstr.DecimalCursor.new()
+            for i in n - data.len()..first.len() {
+                cursor.pair(mut ours, first[i], '\t', last[i])
+            }
+        } else {
+            for i in n - data.len()..first.len() {
+                bstr.push_pair(mut ours, first[i], '\t', last[i])
+            }
+        }
+        let _ = ours.byte(ours.len() >> 1).black_box()
+        ours.len()
+    }, { data =>
+        stock.clear()
+        for i in n - data.len()..first.len() {
+            stock.push_u64(first[i])
+            stock.push_byte('\t')
+            stock.push_u64(if adjacent { first[i] + 1 } else { last[i] })
+        }
+        let _ = stock.byte(stock.len() >> 1).black_box()
+        stock.len()
+    })?
+    assert std.bytes.eq(ours, expected) && std.bytes.eq(stock, expected)
+}
+
+priv fn field_cases() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let rng = std.rand.seeded(7887)
+    for base in [1234567u64, 23456789, 123456789, 0] {
+        let width: u64 = if base == 0 { 0 } else if base < 10000000 { 7 }
+            else if base < 100000000 { 8 } else { 9 }
+        let label = if base == 0 { "mixed" } else { "$width" }
+        let starts: Vec<u64> = []
+        let ends: Vec<u64> = []
+        for i in 0..2048 {
+            let x = if base != 0 { base + i }
+                else if (i & 1) == 0 { rng.below(100000000) } else { rng.below(std.u64.MAX) }
+            starts.push(x)
+            ends.push(x + 1)
+        }
+        field_pair("adjacent-$label", starts, ends, true, false)?
+        for i in 0..2048 {
+            ends[i] = if base == 0 { rng.below(std.u64.MAX) } else { starts[i] + 1 + rng.below(15) }
+        }
+        field_pair("range-$label", starts, ends, false, false)?
+        for i in 1..2048 {
+            if base != 0 || i % 4 != 0 {
+                starts[i] = ends[i - 1]
+                ends[i] = starts[i].saturating_add(1 + rng.below(15))
+            }
+        }
+        field_pair("runs-$label", starts, ends, false, true)?
+    }
+}

@@ -1,0 +1,6 @@
+workload,measured_pairs,previous_median_s,latest_median_s,elapsed_change_pct,pair_1_change_pct,pair_2_change_pct,pair_3_change_pct,pair_4_change_pct,pair_5_change_pct,pair_6_change_pct
+base_mate_chr20,6,5.30327,5.519897,4.08,-0.06,1.62,2.28,13.79,-4.08,6.57
+base_chr20,6,4.79241,4.937635,3.03,1.2,-0.16,7.1,1.01,11.11,5.8
+depth_chr20,6,1.067963,1.072623,0.44,-0.29,-0.14,-0.47,0.82,-2.76,2.48
+depth_fast_chr20,6,1.033311,1.040387,0.68,-3.11,-0.36,1.73,0.79,1.32,2.9
+depth_mate_chr20,6,1.084999,1.089663,0.43,5.24,0.87,3.32,-1.68,-1.66,-1.33

@@ -1,0 +1,82 @@
+namespace bstr
+
+/// Assign dense, stable IDs to arbitrary byte strings in insertion
+/// order. One byte buffer holds all unique strings, including empty
+/// strings and non-UTF-8 data. IDs last until clear().
+pub struct Interner {
+    priv data: Vec<u8>
+    priv ends: Vec<u64>
+    priv slots: buf<u32>
+}
+
+/// Create an empty interner with no initial table allocation.
+pub fn Interner.new() -> Interner {
+    Interner { data: [], ends: [], slots: std.buf.filled<u32>(0, 0) }
+}
+
+/// Number of distinct strings in this interner.
+@inline
+pub fn Interner.len(pool: Interner) -> u64 { pool.ends.len() }
+
+/// Release all IDs and keep the allocation for reuse.
+pub fn Interner.clear(mut pool: Interner) {
+    if pool.len() == 0 { return }
+    pool.data.clear()
+    pool.ends.clear()
+    pool.slots.fill(std.u32.MAX)
+}
+
+/// Borrow the bytes of a previously returned ID. Requires id < len().
+@inline
+pub fn Interner.get(pool: Interner, id: u32) -> [u8] {
+    let i = id.to_u64()
+    let begin = if i == 0 { 0u64 } else { pool.ends[i - 1] }
+    pool.data.view_of()[begin..pool.ends[i]]
+}
+
+// A free slot is u32.MAX. Keep the size a power of two and the load
+// factor below one so a linear probe always terminates.
+@cold
+priv fn grow_table(mut pool: Interner) {
+    let n = std.num.max(64, pool.slots.len() * 2)
+    let slots = std.buf.filled<u32>(n, std.u32.MAX)
+    for i in 0..pool.len() {
+        let slot = std.hash.wyhash(pool.get(i.to_u32()), 0) & (n - 1)
+        while slots.get(slot) != std.u32.MAX { slot = (slot + 1) & (n - 1) }
+        slots.set(slot, i.to_u32())
+    }
+    pool.slots = slots
+}
+
+@inline(always)
+priv fn key_slot(pool: Interner, key: [u8]) -> u64 {
+    let mask = pool.slots.len() - 1
+    let slot = std.hash.wyhash(key, 0) & mask
+    loop {
+        let id = pool.slots.get(slot)
+        if id == std.u32.MAX || equal(key, pool.get(id)) { return slot }
+        slot = (slot + 1) & mask
+    }
+}
+
+/// Return the ID of key without inserting it.
+pub fn Interner.lookup(pool: Interner, key: [u8]) -> Option<u32> {
+    if pool.len() == 0 { return .None }
+    let id = pool.slots.get(key_slot(pool, key))
+    if id == std.u32.MAX { .None } else { .Some(id) }
+}
+
+/// Return the existing ID, or copy key once and return the next ID.
+/// Fails on a new key after u32.MAX distinct strings.
+pub fn Interner.intern(mut pool: Interner, key: [u8]) -> u32 fails { std.Overflow } {
+    if 3 * pool.len() >= 2 * pool.slots.len() { grow_table(mut pool) }
+    let slot = key_slot(pool, key)
+    let found = pool.slots.get(slot)
+    if found != std.u32.MAX { return found }
+    if pool.len() >= std.u32.MAX.to_u64() { fail std.Overflow {} }
+    let id = pool.len().to_u32()
+    pool.data.push_bytes(key)
+    pool.ends.push(pool.data.len())
+    pool.slots.set(slot, id)
+    id
+}

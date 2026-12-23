@@ -1,0 +1,42 @@
+namespace bstr
+
+/// A cursor over borrowed LF or CRLF-delimited records.
+@derive(Copy)
+pub struct Lines {
+    priv data: [u8]
+    priv at: u64
+    priv keep: bool
+    priv scalar: bool
+    priv delimiters: Delimiters = Delimiters {}
+}
+
+/// Strip LF and its optional preceding CR. A lone CR remains data.
+pub fn lines(s: [u8]) -> Lines { Lines { data: s, at: 0, keep: false, scalar: false } }
+
+/// Same records as lines, using a scalar loop for short records.
+pub fn lines_by_byte(s: [u8]) -> Lines { Lines { data: s, at: 0, keep: false, scalar: true } }
+
+/// Preserve line endings. A final LF never produces another empty line.
+pub fn lines_with_terminator(s: [u8]) -> Lines { Lines { data: s, at: 0, keep: true, scalar: false } }
+
+/// Borrow the next line until the next call, or return None at EOF.
+@inline(always)
+@overflow(wrap)
+pub fn Lines.next(mut it: Lines) -> Option<[u8]> from { it } {
+    let start = it.at
+    let n = it.data.len()
+    if start == n { return .None }
+    let end = start
+    if it.scalar {
+        while end < n && it.data[end] != '\n' { end += 1 }
+    } else {
+        end = next_delimiter(mut it.delimiters, it.data, start, '\n')
+    }
+    it.at = end
+    if end < n {
+        it.at += 1
+        if it.keep { end += 1 }
+        else if end > start && it.data[end - 1] == '\r' { end -= 1 }
+    }
+    .Some(it.data[start..end])
+}

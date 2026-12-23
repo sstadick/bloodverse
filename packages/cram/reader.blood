@@ -1,0 +1,228 @@
+namespace cram
+
+/// Linear CRAM 3.0/3.1 stream with an owned SAM header and reusable slice buffers.
+pub linear struct Reader {
+    priv info: seqair.Header
+    priv records: Records
+}
+
+/// Record stream separated from its SAM dictionary.
+pub linear struct Records {
+    priv input: io.Reader
+    priv reference: Reference
+    priv state: State
+}
+
+priv struct State {
+    priv prefix: Vec<u8>
+    priv groups: Vec<Vec<u8>>
+    priv codec: Codec
+    priv info: Container
+    priv map: Map
+    priv blocks: Blocks
+    priv windows: Windows
+    priv rows: Rows
+    priv x: Scratch
+    priv buffer: Vec<u8>
+    priv next: u64 = 0
+    priv loaded: u64 = NONE
+    priv expected: u64 = 0
+}
+
+priv fn read_header(mut input: io.Reader, mut codec: Codec, mut groups: Vec<Vec<u8>>) -> seqair.Header
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { Error, std.sys.IoError } {
+    let magic = input.peek(26)?
+    if magic.len() < 26 { fail Error.Truncated }
+    if !bstr.equal(magic[..4], b"CRAM") { fail Error.Invalid }
+    if magic[4] != 3 || magic[5] > 1 { fail Error.Unsupported }
+    input.consume(26)
+    let info = container(mut input)?
+    if info.eof || info.blocks == 0 { fail Error.Invalid }
+    let c = Input { data: input.buffer()[..info.length] }
+    let first = Block { data: [] }
+    read_block(mut c, mut codec, mut first, MAX_DATA, [], -1)?
+    if first.kind != 0 || first.data.len() < 4 { fail Error.Invalid }
+    let length = std.bytes.load_u32_le(first.data, 0).to_u64()
+    if length > first.data.len() - 4 { fail Error.Invalid }
+    if length > MAX_RECORD { fail Error.Limit }
+    let text = first.data.view_of()[4..4 + length]
+    let h = seqair.parse_header(text) catch { _ => fail Error.Invalid }
+    let lines = bstr.lines(text)
+    while lines.next() is .Some(line) {
+        if !bstr.starts_with_str(line, b"@RG\t") { continue }
+        let fields = bstr.split_str(line[4..], b"\t")
+        while fields.next() is .Some(field) {
+            if bstr.starts_with_str(field, b"ID:") { groups.push(field[3..].to_vec()); break }
+        }
+    }
+    input.consume(info.length)
+    h
+}
+
+/// Open CRAM with a local indexed FASTA, or an empty path for self-contained
+/// data. References are never downloaded. Block and header CRCs are checked.
+pub fn Reader.open(path: str, reference_path: str = "", fields: Fields = .All) -> Reader needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External }
+    fails { std.sys.IoError, bgzf.Error, Error } {
+    Reader.new(io.Reader.open(path)?, path, reference_path, fields)?
+}
+
+/// Consume a buffered CRAM stream. The file name supplies the prefix
+/// for synthetic read names in files with lossy name encoding.
+pub fn Reader.new(move input: io.Reader, path: str, reference_path: str = "", fields: Fields = .All) -> Reader
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, Error } {
+    let groups: Vec<Vec<u8>> = []
+    let codec = new_codec()
+    let info = read_header(mut input, mut codec, mut groups) catch { e => { input.close_quiet(); fail e } }
+    let reference = open_reference(reference_path) catch { e => { input.close_quiet(); fail e } }
+    let filename: [u8] = path
+    let start = (bstr.rfind_byte(filename, '/') + 1).to_u64()
+    let state = State {
+        prefix: filename[start..].to_vec(), groups, codec,
+        info: Container { address: NONE, length: 0, records: 0, blocks: 0, landmarks: [], eof: false },
+        map: empty_map(fields), blocks: Blocks { parts: [] }, windows: windows(), rows: empty_rows(), x: scratch(), buffer: []
+    }
+    Reader { info, records: Records { input, reference, state } }
+}
+
+/// Borrow the SAM header with the reference IDs in file order.
+pub fn Reader.header(r: Reader) -> view seqair.Header { r.info }
+
+/// Separate the dictionary so it can be borrowed while reading a record.
+pub fn Reader.into_parts(move r: Reader) -> (seqair.Header, Records) {
+    let Reader { info, records } = move r
+    (info, records)
+}
+
+/// Close the underlying CRAM and any indexed FASTA.
+pub fn Reader.close_quiet(move r: Reader) needs { std.sys.Fs } {
+    let Reader { info: _, records } = move r
+    records.close_quiet()
+}
+
+/// Close a separated record stream.
+pub fn Records.close_quiet(move r: Records) needs { std.sys.Fs } {
+    let Records { input, reference, state: _ } = move r
+    input.close_quiet()
+    close_reference(move reference)
+}
+
+priv fn prepare(mut r: Records) needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, Error } {
+    let info = container(mut r.input)?
+    if !info.eof {
+        let c = Input { data: r.input.buffer()[..info.length] }
+        let head = Block { data: [] }
+        read_block(mut c, mut r.state.codec, mut head, MAX_DATA, [], -1)?
+        if head.kind != 1 || (info.landmarks.len() != 0 && c.at > info.landmarks[0]) { fail Error.Invalid }
+        r.state.map = parse_map(head.data, r.state.map.fields)?
+    }
+    r.state.expected = info.records
+    r.state.info = move info
+    r.state.next = 0
+    r.state.loaded = NONE
+    reset(mut r.state.rows)
+}
+
+priv fn slice_end(info: Container, index: u64) -> u64 {
+    if index + 1 < info.landmarks.len() { info.landmarks[index + 1] } else { info.length }
+}
+
+priv fn decode_parts(mut state: State, payload: [u8], index: u64) -> (Slice, bool) needs { cramcodecs.External } fails { Error } {
+    let end = slice_end(state.info, index)
+    let c = Input { data: payload[..end], at: state.info.landmarks[index] }
+    state.blocks.used = 0
+    state.blocks.length = 0
+    state.blocks.bit = 0
+    push_block(mut c, mut state.codec, mut state.blocks, [], -1)?
+    if state.blocks.parts[0].kind != 2 { fail Error.Invalid }
+    let slice = slice_header(state.blocks.parts[0].data)?
+    if slice.blocks > state.info.blocks || slice.count > state.info.records { fail Error.Invalid }
+    let core = NONE
+    let embedded = false
+    state.windows.sequence.clear()
+    for i in 1..=slice.blocks {
+        push_block(mut c, mut state.codec, mut state.blocks, state.map.omit, slice.embedded)?
+        let kind = state.blocks.parts[i].kind
+        if kind == 5 {
+            if core != NONE { fail Error.Invalid }
+            core = i
+        } else if kind == 4 && slice.embedded >= 0 && state.blocks.parts[i].id == slice.embedded {
+            state.windows.sequence.push_bytes(state.blocks.parts[i].data)
+            state.blocks.parts[i].kind = 0
+            embedded = true
+        } else if kind != 4 { fail Error.Invalid }
+    }
+    if c.at != end || core == NONE || (slice.embedded >= 0 && !embedded) { fail Error.Invalid }
+    state.blocks.core = core
+    bind_streams(mut state.map, state.blocks)
+    (slice, embedded)
+}
+
+priv fn reconstruct(mut s: State, h: seqair.Header, mut src: Reference, slice: Slice, embedded: bool)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    let absent = !embedded && !s.map.reference
+    let multi = slice.tid == -2 && !absent && !embedded
+    if multi {
+        fetch_multi(mut s.windows, mut src, h, slice, s.map, mut s.blocks, mut s.x, s.groups)?
+    }
+    let prev = slice.start
+    let loaded = embedded || absent || multi
+    for i in 0..slice.count {
+        let p = begin_record(s.map, mut s.blocks, slice, mut prev, i, h.len(), mut s.x)?
+        let start = if slice.start > 0 { slice.start.to_u64() - 1 } else { 0u64 }
+        if !loaded && p.row.tid >= 0 && (p.row.flags & 4) == 0 {
+            fetch_single(mut s.windows, mut src, h, slice, p.row.tid.to_u64(), start)?
+            loaded = true
+        }
+        let ref = s.windows.sequence.view_of()
+        if multi && p.row.tid >= 0 {
+            let w = s.windows.ranges[p.row.tid.to_u64()]
+            if w.start == NONE { ref = ref[..0] } else {
+                start = w.start
+                ref = ref[w.offset..w.offset + (w.end - start)]
+            }
+        }
+        let (span, mapq) = finish_record(s.map, mut s.blocks, p, mut s.x, ref, start, absent, s.groups)?
+        store(mut s.rows, p, s.x, span, mapq, s.map.fields)?
+    }
+    resolve(mut s.rows, s.prefix, slice.counter, !s.map.names && s.map.fields != .Spans)?
+}
+
+priv fn load(mut r: Records, h: seqair.Header, index: u64) needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External }
+    fails { Error, std.sys.IoError, bgzf.Error } {
+    reset(mut r.state.rows)
+    r.state.loaded = NONE
+    errdefer reset(mut r.state.rows)
+    let (slice, embedded) = decode_parts(mut r.state, r.input.buffer(), index)?
+    reconstruct(mut r.state, h, mut r.reference, slice, embedded)?
+    r.state.loaded = index
+    r.state.next = index + 1
+}
+
+/// Read the next alignment. The record borrows the stream until its next
+/// mutating operation. A valid v3 EOF container ends the stream.
+pub fn Records.next(mut r: Records, h: seqair.Header) -> Option<seqair.Record> from { r }
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, Error } {
+    while r.state.rows.current >= r.state.rows.entries.len() {
+        if r.state.info.eof { return .None }
+        if r.state.next >= r.state.info.landmarks.len() {
+            if r.state.expected != 0 { fail Error.Invalid }
+            r.input.consume(r.state.info.length)
+            prepare(mut r)?
+            continue
+        }
+        let index = r.state.next
+        load(mut r, h, index)?
+        let count = r.state.rows.entries.len()
+        if count > r.state.expected { fail Error.Invalid }
+        r.state.expected -= count
+    }
+    let index = r.state.rows.current
+    r.state.rows.current += 1
+    .Some(packed(r.state.rows, index, h.len(), mut r.state.buffer)?)
+}
+
+/// Stream the next alignment, returning None after the EOF container.
+pub fn Reader.next(mut r: Reader) -> Option<seqair.Record> needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External }
+    fails { std.sys.IoError, bgzf.Error, Error } {
+    r.records.next(r.info)?
+}

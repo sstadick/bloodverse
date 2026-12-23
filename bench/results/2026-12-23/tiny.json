@@ -1,0 +1,65 @@
+{
+  "command": "only-depth",
+  "chunksize": 1000000,
+  "mates": false,
+  "buffer_gb": null,
+  "machine": "x86_64",
+  "platform": "Linux",
+  "affinity": [
+    7
+  ],
+  "executables": {
+    "Blood": "701c732a18be83f77b676babfd65be62c220ef149d4e9b06802a8f7065b27109",
+    "Rust": "e90e02ee4294b5faf1aa3d54a7c607a7868a589aaecbd89414d675fe36c9ea64",
+    "Goose": "aa4be436080b5b8949c1e7e3bbf68feaf70b426cef3f717cded6f090e9c50850"
+  },
+  "results": [
+    {
+      "input": "tiny.bam",
+      "input_sha256": "4cfd04d7ea7ee6c66ee45e3a44722f42a6d84b4c4578eda8ed12ce3a1ac7c843",
+      "threads": 1,
+      "outputs": {
+        "Blood": [
+          "147d94d6e33540b7576141fe6a199430324ebfa49aaa4589b696064e9011d0f7",
+          6251638
+        ],
+        "Rust": [
+          "147d94d6e33540b7576141fe6a199430324ebfa49aaa4589b696064e9011d0f7",
+          6251638
+        ],
+        "Goose": [
+          "147d94d6e33540b7576141fe6a199430324ebfa49aaa4589b696064e9011d0f7",
+          6251638
+        ]
+      },
+      "samples_ns": {
+        "Blood": [
+          101763022,
+          102143557,
+          101890514,
+          102234739,
+          103478937
+        ],
+        "Rust": [
+          3368650731,
+          3366841717,
+          3381978622,
+          3393576037,
+          3372836797
+        ],
+        "Goose": [
+          246478939,
+          246037103,
+          246277306,
+          247597885,
+          250455214
+        ]
+      },
+      "max_rss_kib": {
+        "Blood": 11520,
+        "Rust": 33100,
+        "Goose": 17152
+      }
+    }
+  ]
+}

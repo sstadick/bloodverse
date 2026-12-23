@@ -1,0 +1,9 @@
+Package {
+    name: "cramextras"
+    deps: [Dep { name: "cramcodecs", source: .Path { path: "../cramcodecs" } }]
+    ffi: Ffi {
+        symbols: ["bloodverse_decode_legacy"]
+        common: Link { c_sources: ["legacy.c"] }
+        linux: Link { libs: ["dl"] }
+    }
+}

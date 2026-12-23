@@ -1,0 +1,157 @@
+namespace bitvec
+
+/// Contiguous 64-bit words, low bit first. The last word has zero padding.
+/// Keep each mutable vector local to a single writer.
+pub struct BitVec {
+    priv storage: buf<u64>
+    priv length: u64
+}
+
+@inline
+priv fn word_count(n: u64) -> u64 {
+    if n == 0 { 0 } else { ((n - 1) >> 6) + 1 }
+}
+
+/// Allocate a cleared vector of length bits.
+pub fn BitVec.new(length: u64) -> BitVec {
+    BitVec { storage: std.buf.filled<u64>(word_count(length), 0), length }
+}
+
+/// Logical length in bits, including trailing clear bits.
+@inline
+pub fn BitVec.len(v: BitVec) -> u64 { v.length }
+
+/// Borrow the packed words. High bits beyond len() are always zero.
+@inline
+pub fn BitVec.words(v: BitVec) -> [u64] { v.storage.view_of() }
+
+priv const ZERO: [u64; 128] = [0; 128]
+
+priv fn extend(mut storage: buf<u64>, n: u64) {
+    let i = storage.len()
+    storage.reserve(n - i)
+    while i < n {
+        let take = std.num.min(n - i, ZERO.len())
+        storage.copy_from_slice(i, ZERO, 0, take)
+        i += take
+    }
+}
+
+/// Clear every bit and set a new logical length, retaining allocated storage.
+pub fn BitVec.reset(mut v: BitVec, length: u64) {
+    let n = word_count(length)
+    v.storage.truncate(n)
+    v.storage.fill(0)
+    if v.storage.len() < n { extend(mut v.storage, n) }
+    v.length = length
+}
+
+// A mask for [0, end) in the last intersected word. end must be positive.
+@inline
+priv fn last_mask(end: u64) -> u64 { std.u64.MAX >> (63 - ((end - 1) & 63)) }
+
+/// Keep the retained prefix and initialize any newly exposed bits to value.
+pub fn BitVec.resize(mut v: BitVec, length: u64, value: bool) {
+    let old = v.length
+    let n = word_count(length)
+    v.length = length
+    if length < old {
+        v.storage.truncate(n)
+        if (length & 63) != 0 {
+            v.storage.set(n - 1, v.storage.get(n - 1) & last_mask(length))
+        }
+    } else if length > old {
+        if n > v.storage.len() { extend(mut v.storage, n) }
+        if value { v.set_range(old, length, true) }
+    }
+}
+
+/// Read one bit. The index must be less than len().
+@inline
+pub fn BitVec.test(v: BitVec, index: u64) -> bool {
+    assert index < v.length
+    (v.storage.get(index >> 6) & (1u64 << (index & 63))) != 0
+}
+
+/// Assign one bit and return the previous value. The index must be in bounds.
+@inline
+pub fn BitVec.set(mut v: BitVec, index: u64, value: bool) -> bool {
+    assert index < v.length
+    let i = index >> 6
+    let mask = 1u64 << (index & 63)
+    let old = v.storage.get(i)
+    v.storage.set(i, if value { old | mask } else { old & ~mask })
+    (old & mask) != 0
+}
+
+@inline
+priv fn assign(mut words: [u64], i: u64, mask: u64, value: bool) {
+    words[i] = if value { words[i] | mask } else { words[i] & ~mask }
+}
+
+/// Assign [begin, end). Requires begin <= end <= len(). Empty ranges are valid.
+pub fn BitVec.set_range(mut v: BitVec, begin: u64, end: u64, value: bool) {
+    assert begin <= end && end <= v.length
+    if begin == end { return }
+    let first = begin >> 6
+    let last = (end - 1) >> 6
+    let lo = std.u64.MAX << (begin & 63)
+    let hi = last_mask(end)
+    let w = v.storage.view_of_mut()
+    if first == last { assign(mut w, first, lo & hi, value); return }
+    assign(mut w, first, lo, value)
+    assign(mut w, last, hi, value)
+    let fill = if value { std.u64.MAX } else { 0 }
+    for i in first + 1..last { w[i] = fill }
+}
+
+/// Whether [begin, end) contains a set bit. Requires begin <= end <= len().
+pub fn BitVec.any_set(v: BitVec, begin: u64, end: u64) -> bool {
+    assert begin <= end && end <= v.length
+    if begin == end { return false }
+    let first = begin >> 6
+    let last = (end - 1) >> 6
+    let lo = std.u64.MAX << (begin & 63)
+    let hi = last_mask(end)
+    let w = v.words()
+    if first == last { return (w[first] & lo & hi) != 0 }
+    if ((w[first] & lo) | (w[last] & hi)) != 0 { return true }
+    for i in first + 1..last { if w[i] != 0 { return true } }
+    false
+}
+
+/// Population count across the whole vector.
+@overflow(wrap)
+pub fn BitVec.count_ones(v: BitVec) -> u64 {
+    let count: u64 = 0
+    for word in v.words() { count += word.popcount() }
+    count
+}
+
+/// Visit set indices in ascending order. Stops on the first callback failure.
+@inline
+pub fn BitVec.ones(v: BitVec, visit: |u64| -> () fails E) fails E {
+    let words = v.words()
+    let i: u64 = 0
+    while i < words.len() {
+        if words[i] == 0 {
+            while words.len() - i >= 8 {
+                let lo = (words[i] | words[i + 1]) | (words[i + 2] | words[i + 3])
+                let hi = (words[i + 4] | words[i + 5]) | (words[i + 6] | words[i + 7])
+                if (lo | hi) != 0 { break }
+                i += 8
+            }
+            if i == words.len() { break }
+        }
+        let base = i << 6
+        let word = words[i]
+        let full = word == std.u64.MAX
+        let j: u64 = 0
+        while (full && j < 64) || (!full && word != 0) {
+            let bit = if full { j } else { word.trailing_zeros() }
+            visit(base | bit)?
+            if full { j += 1 } else { word = word.clear_lowest() }
+        }
+        i += 1
+    }
+}

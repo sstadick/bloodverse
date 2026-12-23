@@ -1,0 +1,10 @@
+Bloodverse bstr follows the byte-string APIs of Seth Stadick's goose-bstr,
+mojo-bstr and Jaiverse. UTF-8 behavior follows Andrew Gallant's Rust bstr.
+The pair filter and Two-Way search draw on goose-bstr and memchr. MIT
+copyright notices are in LICENSE. The standard library is provided by Blood.
+
+https://github.com/sstadick/goose-bstr
+https://github.com/sstadick/mojoverse/tree/main/packages/mojo-bstr
+https://github.com/sstadick/jaiverse/tree/main/modules/bstr
+https://github.com/BurntSushi/bstr
+https://github.com/BurntSushi/memchr

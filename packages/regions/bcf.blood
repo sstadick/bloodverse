@@ -1,0 +1,85 @@
+namespace regions
+
+// Split structured contig fields on commas outside quoted values.
+priv fn contig(data: [u8], implicit: u32, resolve: [u8] -> Option<Reference>)
+    -> (u32, Option<Reference>) fails { Error } {
+    let id = implicit
+    let name = false
+    let index = false
+    let target: Option<Reference> = .None
+    let at: u64 = 0
+    while at < data.len() {
+        let start = at
+        let quoted = false
+        while at < data.len() {
+            let c = data[at]
+            if !quoted && c == ',' { break }
+            if c == '"' { quoted = !quoted }
+            else if quoted && c == '\\' && at + 1 < data.len() { at += 1 }
+            at += 1
+        }
+        if quoted { fail Error { message: "invalid BCF contig field" } }
+        let field = data[start..at]
+        if bstr.starts_with_str(field, "ID=") {
+            if name || field.len() == 3 { fail Error { message: "invalid BCF contig ID" } }
+            name = true
+            target = resolve(field[3..])
+        } else if bstr.starts_with_str(field, "IDX=") {
+            if index { fail Error { message: "duplicate BCF IDX" } }
+            index = true
+            id = number(field[4..], 0)?
+        }
+        at += 1
+    }
+    if !name { fail Error { message: "missing BCF contig ID" } }
+    (id, target)
+}
+
+priv fn dictionary(header: [u8], resolve: [u8] -> Option<Reference>)
+    -> std.Map<u32, Option<Reference>> fails { Error } {
+    if header.len() == 0 || header[header.len() - 1] != 0 { fail Error { message: "invalid BCF text length" } }
+    let entries = std.Map.new<u32, Option<Reference>>()
+    let lines = bstr.lines(header[..header.len() - 1])
+    while lines.next() is .Some(row) {
+        if !bstr.starts_with_str(row, "##contig=<") { continue }
+        if row.len() <= 10 || row[row.len() - 1] != '>' { fail Error { message: "invalid BCF contig header" } }
+        let (id, target) = contig(row[10..row.len() - 1], entries.len().to_u32(), resolve)?
+        if entries.contains(id) { fail Error { message: "duplicate BCF contig index" } }
+        entries.insert(id, target)
+    }
+    entries
+}
+
+// Decode only the shared record prefix needed for site selection. Skip
+// all other shared and individual fields without buffering whole records.
+priv fn binary<S: ?Discard + io.BufRead>(mut src: S, resolve: [u8] -> Option<Reference>,
+    mut out: Vec<intervals.Interval>, request: (mut S, u64) -> () fails E) fails { E, Error } {
+    request(mut src, 9)?
+    if src.unread().len() < 9 || !bstr.starts_with_str(src.unread(), b"BCF\x02\x02") {
+        fail Error { message: "expected a BCF 2.2 header" }
+    }
+    let len = std.bytes.load_u32_le(src.unread(), 5).to_u64()
+    src.advance(9)
+    request(mut src, len)?
+    if src.unread().len() < len { fail Error { message: "truncated BCF header" } }
+    let refs = dictionary(src.unread()[..len], resolve)?
+    src.advance(len)
+    let record: u64 = 0
+    loop {
+        request(mut src, 16)?
+        let bytes = src.unread()
+        if bytes.len() == 0 { break }
+        record += 1
+        if bytes.len() < 16 { fail Error { record, message: "truncated BCF record" } }
+        let shared = std.bytes.load_u32_le(bytes, 0).to_u64()
+        let individual = std.bytes.load_u32_le(bytes, 4).to_u64()
+        let id = std.bytes.load_u32_le(bytes, 8)
+        let pos = std.bytes.load_u32_le(bytes, 12)
+        if shared < 24 || pos >= 2147483647 { fail Error { record, message: "invalid BCF record prefix" } }
+        let .Some(target) = (refs.get(id) ?? .None) else { fail Error { record, message: "unknown BCF contig" } }
+        src.advance(16)
+        let n = shared - 8 + individual
+        if io.skip_with(mut src, n, request)? != n { fail Error { record, message: "truncated BCF payload" } }
+        add(mut out, target, pos, pos + 1, record)?
+    }
+}

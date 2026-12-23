@@ -1,0 +1,125 @@
+namespace intervals
+
+test "coalescing keeps the outer end, merges touching spans and drops empty ones" {
+    let rows: Vec<Interval> = [
+        Interval { sequence: 1, begin: 0, end: 3 },
+        Interval { sequence: 0, begin: 2, end: 9, tag: 2 },
+        Interval { sequence: 0, begin: 9, end: 12 },
+        Interval { sequence: 0, begin: 4, end: 5 },
+        Interval { sequence: 0, begin: 1, end: 1 }
+    ]
+    assert !overlap(rows[1], rows[2]) && !overlap(rows[0], rows[1])
+    assert overlap(rows[1], rows[3])
+    coalesce(mut rows)
+    assert rows.len() == 2 && rows[0].begin == 2 && rows[0].end == 12 && rows[0].tag == 2
+    assert rows[1].sequence == 1
+}
+
+test "ordered hits agree with a full scan across blocks and references" {
+    let rng = std.rand.seeded(18732)
+    for n in [0u64, 1, 31, 32, 33, 127, 128, 129, 250, 1025, 8013] {
+        let rows = Vec.with_capacity<Interval>(n)
+        let expected: Vec<Interval> = []
+        for i in 0..n {
+            let begin = rng.below(6400).to_u32()
+            let end = if i % 129 == 0 { std.u32.MAX } else { begin + rng.below(140).to_u32() }
+            let x = Interval { sequence: rng.below(5).to_u32(), begin, end, tag: i.to_u32() }
+            rows.push(x)
+            if begin != end { expected.push(x) }
+        }
+        let index = Index.build(move rows)
+        expected.sort()
+        assert index.items().len() == expected.len()
+        for i in 0..expected.len() { assert index.items()[i] == expected[i] }
+        for j in 0..280 {
+            let begin = rng.below(7300).to_u32()
+            let q = Interval { sequence: rng.below(6).to_u32(), begin, end: begin + rng.below(130).to_u32() }
+            let cursor = index.find(q.sequence, q.begin, q.end)
+            for x in expected {
+                if overlap(x, q) {
+                    if cursor.next() is .Some(found) { assert found == x } else { assert false }
+                }
+            }
+            assert cursor.next().is_none() && cursor.next().is_none()
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn sum_tags(index: Index, id: u32) -> u64 {
+    let hits = index.find(id, 1, 9)
+    let sum: u64 = 0
+    while hits.next() is .Some(x) { sum += x.tag.to_u64() }
+    sum
+}
+
+test "queries avoid allocation and long tie groups sort by end and tag" {
+    let data: Vec<Interval> = []
+    for i in 0..257 {
+        data.push(Interval { sequence: std.u32.MAX, begin: 1,
+            end: 4 + (i % 3).to_u32(), tag: (256 - i).to_u32() })
+    }
+    let index = Index.build(move data)
+    for j in 1..257 { assert index.items()[j - 1] <= index.items()[j] }
+    assert sum_tags(index, std.u32.MAX) == 256 * 257 / 2
+    assert sum_tags(index, 1) == 0
+    let empty = index.find(std.u32.MAX, 6, std.u32.MAX)
+    assert empty.next().is_none()
+}
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn compare_queries(index: Index, tree: Tree, q: Interval) -> Coverage {
+    let a = index.coverage(q.sequence, q.begin, q.end)
+    let b = tree.coverage(q.sequence, q.begin, q.end)
+    assert a == b
+    a
+}
+
+test "visit and covered lengths match a scan on arbitrary axes and nested spans" {
+    let rng = std.rand.seeded(90)
+    for n in [0u64, 1, 2, 15, 16, 17, 32, 63, 128, 1025] {
+        let data: Vec<Interval> = []
+        for i in 0..n {
+            let start = rng.below(1024).to_u32()
+            data.push(Interval { sequence: rng.below(3).to_u32(), begin: start, tag: i.to_u32(),
+                end: if i % 73 == 0 { std.u32.MAX } else { start + rng.below(64).to_u32() } })
+        }
+        let tree = Tree.build(data.view_of().to_vec())
+        let index = Index.build(move data)
+        assert tree.items().len() == index.items().len()
+        for i in 0..100 {
+            let begin = rng.below(1111).to_u32()
+            let q = Interval { sequence: rng.below(4).to_u32(), begin, end: begin + rng.below(64).to_u32() }
+            let want: Vec<Interval> = []
+            let covered: u64 = 0
+            for x in index.items() {
+                if !overlap(x, q) { continue }
+                want.push(x)
+                for pos in std.num.max(q.begin, x.begin)..std.num.min(q.end, x.end) {
+                    covered = covered | (1u64 << (pos - begin).to_u64())
+                }
+            }
+            let a: u64 = 0
+            let b: u64 = 0
+            tree.visit(q.sequence, begin, q.end) { hit => assert hit == want[a]; a += 1 }
+            index.visit(q.sequence, begin, q.end) { hit => assert hit == want[b]; b += 1 }
+            assert a == want.len() && b == want.len()
+            let totals = compare_queries(index, tree, q)
+            assert totals.count == want.len() && totals.bases.to_u64() == covered.popcount()
+        }
+    }
+}
+
+test "coverage handles maximum endpoints, duplicate spans, inverted queries and callback failure" {
+    let last = std.u32.MAX
+    let item = Interval { sequence: last, begin: 0, end: last }
+    let rows: Vec<Interval> = [item, item, Interval { sequence: last, begin: last, end: 0 }]
+    let tree = Tree.build(rows.view_of().to_vec())
+    let index = Index.build(move rows)
+    assert compare_queries(index, tree, item) == (Coverage { count: 2, bases: last })
+    assert index.coverage(last, last, 0).count == 0 && tree.coverage(last, last, 0).count == 0
+    let calls: u64 = 0
+    let x = try tree.visit(last, 4, 6, { _ => calls += 1; fail std.NotFound {} })
+    let y = try index.visit(last, 4, 6, { _ => calls += 1; fail std.NotFound {} })
+    assert calls == 2 && x.is_err() && y.is_err()
+}

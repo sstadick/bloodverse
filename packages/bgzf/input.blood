@@ -1,0 +1,60 @@
+namespace bgzf
+
+/// Buffered input that accepts either plain bytes or a BGZF stream.
+/// Detection uses the gzip signature. Ordinary gzip fails block validation.
+pub linear struct Input {
+    priv stream: Reader
+    priv plain: bool
+}
+
+/// Open a file and inspect its signature.
+pub fn Input.open(path: str) -> Input needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    Input.new(io.Reader.open(path)?)?
+}
+
+/// Inspect the next two bytes of a buffered input, including a pipe.
+/// Reading continues at the current position of the input.
+pub fn Input.new(move source: io.Reader) -> Input needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let sig = source.peek(2) catch { e => { source.close_quiet(); fail e } }
+    let plain = !std.bytes.eq(sig, b"\x1f\x8b")
+    // Retain one source and allocate decoded storage only on demand.
+    let stream = Reader { source, codec: deflate.Decompressor.new(), data: [], spans: [], index: [] }
+    Input { stream, plain }
+}
+
+/// Close the underlying file and release the buffers.
+pub fn Input.close_quiet(move s: Input) needs { std.sys.Fs } {
+    let Input { stream, plain: _ } = move s
+    stream.close_quiet()
+}
+
+/// Borrow available bytes without performing I/O.
+@inline
+pub fn Input.buffer(s: Input) -> [u8] {
+    if s.plain { s.stream.source.buffer() } else { s.stream.buffer() }
+}
+
+/// Advance within the current buffer.
+@inline
+pub fn Input.consume(mut s: Input, n: u64) {
+    if s.plain { s.stream.source.consume(n) } else { s.stream.consume(n) }
+}
+
+impl io.BufRead for Input {
+    @inline
+    fn unread(s: Self) -> [u8] { s.buffer() }
+    @inline
+    fn advance(mut s: Self, n: u64) { s.consume(n) }
+}
+
+/// Borrow up to n bytes without advancing. A short view indicates EOF.
+pub fn Input.peek(mut s: Input, n: u64) -> [u8]
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    if s.plain { s.stream.source.peek(n)? } else { s.stream.peek(n)? }
+}
+
+/// Append at most n bytes. A short count indicates EOF.
+pub fn Input.read_bytes(mut s: Input, mut out: std.bytes.Bytes, n: u64) -> u64
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Error } {
+    if s.plain { s.stream.source.read_bytes(mut out, n)? } else { s.stream.read_bytes(mut out, n)? }
+}

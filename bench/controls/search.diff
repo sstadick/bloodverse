@@ -1,0 +1,39 @@
+--- a/packages/bstr/pattern.blood
++++ b/packages/bstr/pattern.blood
+@@ -55,12 +55,4 @@
+ pub fn rfind(s: [u8], needle: [u8]) -> i64 { direct(s, needle, true) }
+
+-// The one-byte loops handle long slices using several SIMD loads.
+-// Keeping those loops out of the substring path reduces the work at
+-// entry when the first position already matches.
+-@inline(never)
+-priv fn single_needle(s: [u8], c: u8, reverse: bool) -> i64 {
+-    if reverse { rfind_byte(s, c) } else { find_byte(s, c) }
+-}
+-
+ @inline(always)
+ @overflow(wrap)
+@@ -70,9 +62,9 @@
+     if m == 0 { return if reverse { n.to_i64() } else { 0 } }
+     if m > n { return -1 }
+-    if m == 1 { return single_needle(s, p[0], reverse) }
++    if m == 1 { return if reverse { rfind_byte(s, p[0]) } else { find_byte(s, p[0]) } }
+     if n - m < 32 { return tiny(s, p, reverse) }
++    if m <= 4 { return if reverse { word_reverse(s, p) } else { word_forward(s, p) } }
+     let at = if reverse { n - m } else { 0 }
+     if s[at] == p[0] && equal(s[at..at + m], p) { return at.to_i64() }
+-    if m <= 4 { return if reverse { word_reverse(s, p) } else { word_forward(s, p) } }
+     // Probe nearby starts before ranking bytes for a longer scan. Only
+     // verify the nearest candidate, then fall back on the general search.
+@@ -114,9 +106,9 @@
+     if m > s.len() { return -1 }
+     if m == 0 { return if reverse { s.len().to_i64() } else { 0 } }
+-    if m == 1 { return single_needle(s, f.needle[0], reverse) }
++    if m == 1 { return if reverse { rfind_byte(s, f.needle[0]) } else { find_byte(s, f.needle[0]) } }
+     if s.len() - m < 32 { return tiny(s, f.needle, reverse) }
++    if m <= 4 { return if reverse { word_reverse(s, f.needle) } else { word_forward(s, f.needle) } }
+     let at = if reverse { s.len() - m } else { 0 }
+     if s[at] == f.needle[0] && equal(s[at..at + m], f.needle) { return at.to_i64() }
+-    if m <= 4 { return if reverse { word_reverse(s, f.needle) } else { word_forward(s, f.needle) } }
+     if reverse { backward(f, s) } else { forward(f, s) }
+ }

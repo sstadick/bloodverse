@@ -1,0 +1,138 @@
+namespace bstr
+
+/// Unicode White_Space. Invalid scalar values are never whitespace.
+@inline
+pub fn is_whitespace(cp: u32) -> bool {
+    if cp < 128 { return cp == 32 || (cp >= 9 && cp <= 13) }
+    if cp > 0x3000 { return false }
+    std.text.is_whitespace(std.text.Char(cp))
+}
+
+/// Borrow s without the leading run of scalars accepted by pred.
+pub fn trim_start_with(s: [u8], pred: u32 -> bool) -> [u8] from { s } {
+    let start: u64 = 0
+    while start < s.len() {
+        let (cp, size) = decode_utf8_lossy(s[start..])
+        if !pred(cp) { break }
+        start += size
+    }
+    s[start..]
+}
+
+/// Borrow s without the trailing run of scalars accepted by pred.
+pub fn trim_end_with(s: [u8], pred: u32 -> bool) -> [u8] from { s } {
+    let end = s.len()
+    while end > 0 {
+        let (cp, size) = decode_last_utf8_lossy(s[..end])
+        if !pred(cp) { break }
+        end -= size
+    }
+    s[..end]
+}
+
+/// Trim both ends by a scalar predicate. Malformed subparts appear as U+FFFD.
+pub fn trim_with(s: [u8], pred: u32 -> bool) -> [u8] from { s } {
+    trim_end_with(trim_start_with(s, pred), pred)
+}
+
+/// Borrow s without leading Unicode whitespace.
+pub fn trim_start(s: [u8]) -> [u8] { trim_start_with(s, is_whitespace) }
+
+/// Borrow s without trailing Unicode whitespace.
+pub fn trim_end(s: [u8]) -> [u8] { trim_end_with(s, is_whitespace) }
+
+/// Borrow s without surrounding Unicode whitespace.
+pub fn trim(s: [u8]) -> [u8] { trim_with(s, is_whitespace) }
+
+/// Cursor over nonempty runs of non-separator scalars.
+@derive(Copy)
+pub struct Fields {
+    priv data: [u8]
+    priv at: u64
+    priv delimiters: Delimiters = Delimiters {}
+}
+
+/// Split on runs of Unicode whitespace, skipping empty fields.
+pub fn fields(s: [u8]) -> Fields { Fields { data: s, at: 0 } }
+
+// Only these UTF-8 lead bytes can encode non-ASCII White_Space.
+// Masking them together with ASCII whitespace keeps ordinary words
+// and continuation bytes out of the scalar decoder.
+@inline(always)
+priv fn whitespace_mask(v: simd<u8, 32>) -> u64 {
+    let ascii = (v == 32) | ((v >= 9) & (v <= 13))
+    let lead = (v == 0xc2) | ((v >= 0xe1) & (v <= 0xe3))
+    (ascii | lead).bitmask().to_u64()
+}
+
+@inline(always)
+priv fn unicode_space(s: [u8]) -> u64 {
+    let (cp, size) = decode_utf8_lossy(s)
+    if is_whitespace(cp) { size } else { 0 }
+}
+
+/// Borrow the next nonempty whitespace-separated field.
+@inline(always)
+@overflow(wrap)
+pub fn Fields.next(mut it: Fields) -> Option<[u8]> {
+    let start = it.at
+    let i = std.num.max(start, it.delimiters.base)
+    while it.delimiters.mask != 0 || it.data.len() - i >= 64 {
+        if it.delimiters.mask == 0 {
+            let a = whitespace_mask(std.simd.u8x32.load(it.data, i))
+            let b = whitespace_mask(std.simd.u8x32.load(it.data, i + 32))
+            i += 64
+            it.delimiters.base = i
+            it.delimiters.mask = a | (b << 32)
+            if it.delimiters.mask == 0 { continue }
+        }
+        let at = i - 64 + it.delimiters.mask.trailing_zeros()
+        it.delimiters.mask = it.delimiters.mask.clear_lowest()
+        let width = if it.data[at] < 128 { 1u64 } else { unicode_space(it.data[at..]) }
+        if width == 0 { continue }
+        it.at = at + width
+        if at > start { return .Some(it.data[start..at]) }
+        start = it.at
+        i = std.num.max(i, start)
+    }
+    while i < it.data.len() {
+        let b = it.data[i]
+        let width: u64 = 1
+        if b > 32 {
+            if b != 0xc2 && (b < 0xe1 || b > 0xe3) { i += 1; continue }
+            width = unicode_space(it.data[i..])
+            if width == 0 { i += 1; continue }
+        } else if b != 32 && (b < 9 || b > 13) {
+            i += 1
+            continue
+        }
+        it.at = i + width
+        if i > start { return .Some(it.data[start..i]) }
+        i = it.at
+        start = i
+    }
+    it.at = i
+    if i == start { .None } else { .Some(it.data[start..i]) }
+}
+
+/// Borrow the next field using pred to recognize separators.
+pub fn Fields.next_with(mut it: Fields, pred: u32 -> bool) -> Option<[u8]> from { it } {
+    it.delimiters = Delimiters {}
+    let start = it.at
+    while it.at < it.data.len() {
+        let end = it.at
+        let (cp, n) = decode_utf8_lossy(it.data[end..])
+        it.at += n
+        if pred(cp) {
+            if end > start { return .Some(it.data[start..end]) }
+            start = it.at
+        }
+    }
+    if it.at == start { .None } else { .Some(it.data[start..it.at]) }
+}
+
+/// Visit fields split by a custom predicate. Both closures run inline.
+pub fn fields_with(s: [u8], pred: u32 -> bool, visit: [u8] -> ()) {
+    let it = fields(s)
+    while it.next_with(pred) is .Some(field) { visit(field) }
+}

@@ -1,0 +1,65 @@
+namespace benchmarks
+
+// Reuse both tables for successive batches. The source contains valid
+// fixed-width names. The interner checks UTF-8 on a first occurrence just
+// as the string map does when it makes its owned copy.
+priv fn intern_bytes(mut names: bstr.Interner, data: [u8], width: u64) -> u64 {
+    names.clear()
+    let sum: u64 = 0
+    let i: u64 = 0
+    while i < data.len() {
+        let key = data[i..i + width]
+        i += width
+        let next = names.len()
+        let id = names.intern(key) ?? return std.u64.MAX
+        if id.to_u64() == next && !bstr.is_utf8(key) { return std.u64.MAX }
+        sum += id.to_u64()
+    }
+    sum
+}
+
+priv fn intern_strings(mut names: std.Map<str, u32>, data: [u8], width: u64) -> u64 {
+    names.clear()
+    let sum: u64 = 0
+    let i: u64 = 0
+    while i < data.len() {
+        let key = data[i..i + width]
+        i += width
+        if names.lookup_bytes(key) is .Some(id) {
+            sum += id.to_u64()
+        } else {
+            let owned = std.text.from_utf8_slice(key) ?? return std.u64.MAX
+            let id = names.len().to_u32()
+            names.insert(move owned, id)
+            sum += id.to_u64()
+        }
+    }
+    sum
+}
+
+priv fn name_cases() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for width in [16u64, 39u64, 64u64] {
+        for count in [16u64, 2048, 4096] {
+            let data = std.bytes.Bytes.new()
+            for i in 0..4096 {
+                if width == 39 { data.push_str("instrument:12:flow002:4") }
+                if width == 64 { data.push_str("read-0123456789.suffix-1read-0123456789.suffix-2") }
+                data.push_u64(1000000000000000 + ((i * 7919) % count))
+            }
+            let ours = bstr.Interner.new()
+            let stock = std.Map.new<str, u32>()
+            let sum = (count - 1) * 2048
+            assert data.len() == width * 4096
+            assert intern_bytes(mut ours, data, width) == sum
+            assert intern_strings(mut stock, data, width) == sum
+            pair("intern-$width-$count", data, { s => intern_bytes(mut ours, s, width) },
+                { s => intern_strings(mut stock, s, width) })?
+            assert ours.len() == count && stock.len() == count
+            for i in 0..count {
+                let key = data.view_range(i * width, i * width + width)
+                assert bstr.equal(ours.get(i.to_u32()), key)
+                assert (stock.lookup_bytes(key) ?? std.u32.MAX).to_u64() == i
+            }
+        }
+    }
+}

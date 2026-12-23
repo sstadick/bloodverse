@@ -1,0 +1,253 @@
+namespace tsv
+
+/// Invalid quoting in a nonempty record. Records are numbered from one.
+pub struct Error {
+    pub record: u64
+    pub message: str
+}
+
+/// Streaming tab-separated data. Unquoted rows normally borrow the input
+/// buffer. Reuse one scratch area for quotes and rows crossing a refill.
+pub linear struct Reader<S> {
+    priv input: S
+    priv ends: Vec<u64>
+    priv scratch: std.bytes.Bytes
+    priv pending: u64 = 0
+    priv number: u64 = 0
+    priv first: bool = true
+}
+
+/// Take ownership of a buffered source. No UTF-8 or width checks are imposed.
+pub fn Reader.new<S: ?Discard + io.BufRead>(move input: S) -> Reader<S> {
+    Reader<S> { input, ends: Vec.with_capacity<u64>(8), scratch: std.bytes.Bytes.new() }
+}
+
+/// Recover the source and discard the parser's scratch space.
+pub fn Reader.into_source<S: ?Discard + io.BufRead>(move r: Reader<S>) -> S {
+    let Reader { input, ends: _, scratch: _, pending, number: _, first: _ } = move r
+    if pending != 0 { input.advance(pending) }
+    input
+}
+
+/// Release buffers and close the underlying file.
+pub fn Reader.close_quiet(move r: Reader<io.Reader>) needs { std.sys.Fs } {
+    r.into_source().close_quiet()
+}
+
+/// Borrowed fields of a single logical record. Valid until the reader advances.
+@derive(Copy)
+pub struct Row {
+    priv data: [u8]
+    priv ends: [u64]
+    priv plain: bool
+    priv ascii: bool = false
+    // Exactly 32 borrowed bytes for a short, LF-terminated visit.
+    // Other records have no window.
+    priv window: [u8]
+    pub number: u64
+}
+
+/// Return the row after next returns true.
+@inline(always)
+pub fn Reader.row<S: ?Discard + io.BufRead>(r: Reader<S>) -> Row {
+    let data = if r.pending > 0 { r.input.unread()[..r.pending - 1] } else { r.scratch.view_of() }
+    Row { data, ends: r.ends.view_of(), number: r.number, plain: r.pending != 0, window: b"" }
+}
+
+/// Borrow the original row without its terminator when it is
+/// contiguous and has no quoting. A row crossing a refill can return None.
+@inline
+pub fn Row.plain_bytes(row: Row) -> Option<[u8]> {
+    if row.plain { .Some(row.data) } else { .None }
+}
+
+/// Append a contiguous, unquoted row followed by LF. Return false and
+/// leave out unchanged when the row was assembled in scratch space.
+@inline(always)
+pub fn Row.push_plain(row: Row, mut out: std.bytes.Bytes) -> bool {
+    if !row.plain { return false }
+    if row.window.len() == 32 {
+        // The scanner already checked that LF occurs in this window.
+        // Copy one vector and commit only through the row terminator.
+        let start = out.len()
+        out.push_bytes(row.window[..32])
+        out.truncate(start + row.data.len() + 1)
+    } else {
+        out.push_bytes(row.data)
+        out.push_byte('\n')
+    }
+    true
+}
+
+/// Number of fields, including empty leading and trailing fields.
+@inline
+pub fn Row.len(row: Row) -> u64 { row.ends.len() }
+
+/// Borrow field i after checking i < row.len().
+@inline
+pub fn Row.field(row: Row, i: u64) -> [u8] {
+    let start = if i == 0 { 0 } else { row.ends[i - 1] + 1 }
+    row.data[start..row.ends[i]]
+}
+
+/// Are all fields well-formed UTF-8? Tabs separate fields in both representations.
+@inline
+pub fn Row.is_utf8(row: Row) -> bool { row.ascii || bstr.is_utf8(row.data) }
+
+// All four structural bytes fit in a single 64-lane mask. Return zero
+// for a quoted or incomplete record, before consuming any input.
+@inline(always)
+priv fn plain(s: [u8], mut ends: Vec<u64>) -> u64 {
+    let i: u64 = 0
+    while s.len() - i >= 64 {
+        let mask = std.bytes.mask64_4(s, i, '\t', '\n', '\r', '"')
+        while mask != 0 {
+            let at = i + mask.trailing_zeros()
+            let c = s[at]
+            if c == '"' { return 0 }
+            ends.push(at)
+            if c != '\t' { return at + 1 }
+            mask = mask & (mask - 1)
+        }
+        i += 64
+    }
+    while i < s.len() {
+        let c = s[i]
+        if c == '"' { return 0 }
+        if c == '\t' || c == '\n' || c == '\r' {
+            ends.push(i)
+            if c != '\t' { return i + 1 }
+        }
+        i += 1
+    }
+    0
+}
+
+// Outside, inside, or immediately after a quoted field. State survives
+// refills, including a split pair of escaped quotes.
+@derive(Copy)
+priv enum State { Plain, Quoted, AfterQuote }
+
+priv fn assemble<S: ?Discard + io.BufRead>(
+    mut r: Reader<S>, request: (mut S, u64) -> () fails E
+) fails { E, Error } {
+    r.ends.clear()
+    r.scratch.clear()
+    let state = State.Plain
+    let field_start = true
+    loop {
+        if r.input.unread().len() == 0 { request(mut r.input, 1)? }
+        let chunk = r.input.unread()
+        if chunk.len() == 0 {
+            if state is .Quoted { fail Error { record: r.number, message: "unterminated quote" } }
+            break
+        }
+        let i: u64 = 0
+        let finished = false
+        while i < chunk.len() {
+            if state is .Quoted {
+                let hit = bstr.find_byte(chunk[i..], '"')
+                if hit < 0 { r.scratch.push_bytes(chunk[i..]); i = chunk.len(); break }
+                let end = i + hit.to_u64()
+                r.scratch.push_bytes(chunk[i..end])
+                state = .AfterQuote
+                i = end + 1
+                continue
+            }
+            let c = chunk[i]
+            i += 1
+            if c == '\r' || c == '\n' { finished = true; break }
+            if c == '\t' {
+                r.ends.push(r.scratch.len())
+                r.scratch.push_byte(c)
+                state = .Plain
+                field_start = true
+            } else if state is .AfterQuote {
+                if c != '"' { fail Error { record: r.number, message: "unexpected byte after quote" } }
+                r.scratch.push_byte(c)
+                state = .Quoted
+            } else {
+                if field_start && c == '"' { state = .Quoted }
+                else { r.scratch.push_byte(c) }
+                field_start = false
+            }
+        }
+        r.input.advance(i)
+        if finished { break }
+    }
+    r.ends.push(r.scratch.len())
+}
+
+/// Read one row, ignoring blank lines and an initial UTF-8 BOM. Accept
+/// CR, LF or CRLF and CSV-style quoted fields. False means clean EOF.
+pub fn Reader.next(mut r: Reader<io.Reader>) -> bool
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Error } {
+    r.next_with({ mut src, need => let _ = src.peek(need)? })?
+}
+
+/// Parse a custom buffered source. The refill callback must make at least
+/// the requested count available unless the source is at end of stream.
+pub fn Reader.next_with<S: ?Discard + io.BufRead>(
+    mut r: Reader<S>, request: (mut S, u64) -> () fails E
+) -> bool fails { E, Error } {
+    if r.first {
+        r.first = false
+        request(mut r.input, 3)?
+        if bstr.starts_with_str(r.input.unread(), b"\xef\xbb\xbf") { r.input.advance(3) }
+    }
+    if r.pending > 0 {
+        r.input.advance(r.pending)
+        r.pending = 0
+    }
+    r.ends.clear()
+    loop {
+        if r.input.unread().len() == 0 { request(mut r.input, 1)? }
+        let chunk = r.input.unread()
+        if chunk.len() == 0 { return false }
+        if chunk[0] == '\n' || chunk[0] == '\r' { r.input.advance(1); continue }
+        r.number += 1
+        r.pending = plain(chunk, mut r.ends)
+        if r.pending == 0 { assemble(mut r, request)? }
+        return true
+    }
+}
+
+/// Visit all remaining rows. Short unquoted records with four fields
+/// share one borrow of the input. Other records use the general parser.
+/// A callback failure consumes the row that caused it. Resume with
+/// next_with or visit_with to read the following row.
+pub fn Reader.visit_with<S: ?Discard + io.BufRead>(
+    mut r: Reader<S>, request: (mut S, u64) -> () fails E, visit: Row -> () fails E
+) fails { E, Error } {
+    while r.next_with(request)? {
+        visit(r.row())?
+        if r.pending == 0 || r.ends.len() != 4 { continue }
+        r.input.advance(r.pending)
+        r.pending = 0
+        let start: u64 = 0
+        let chunk = r.input.unread()
+        while chunk.len() - start >= 32 {
+            let line = chunk[start..start + 32]
+            let v = std.simd.u8x32.load(line, 0)
+            // A quote, CR or incomplete line requires the general parser.
+            // Count tabs only before that LF.
+            let cut = ((v == '\n') | (v == '\r') | (v == '"')).bitmask()
+            let d = cut.trailing_zeros().to_u64()
+            if d >= 32 || line[d] != '\n' { break }
+            let tabs = (v == '\t').bitmask() & ((1u32 << d.to_u32()) - 1)
+            if tabs.popcount() != 3 { break }
+            let a = tabs.trailing_zeros().to_u64()
+            let b = (tabs & (tabs - 1)).trailing_zeros().to_u64()
+            let c = 31u64 - tabs.leading_zeros().to_u64()
+            r.number += 1
+            // Check only a bounded window. A non-ASCII byte in a
+            // later row sends this row to ordinary UTF-8 validation.
+            let ascii = (v >= 128).bitmask() == 0
+            let ends = [a, b, c, d]
+            start += d + 1
+            // Preserve the position even if the callback fails.
+            r.pending = start
+            visit(Row { number: r.number, data: line[..d], ends, plain: true, ascii, window: line })?
+        }
+    }
+}

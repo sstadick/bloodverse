@@ -1,0 +1,13 @@
+Package {
+    name: "alignments"
+    caps: [.Fs, .Stdio, .Scheduler]
+    test_caps: [.Env]
+    deps: [
+        Dep { name: "cramcodecs", source: .Path { path: "../cramcodecs" } }
+        Dep { name: "seqair", caps: [.Fs, .Stdio, .Scheduler], source: .Path { path: "../seqair" } }
+        Dep { name: "cram", caps: [.Fs, .Stdio, .Scheduler], source: .Path { path: "../cram" } }
+        Dep { name: "bgzf", caps: [.Fs, .Stdio, .Scheduler], source: .Path { path: "../bgzf" } }
+        Dep { name: "io", caps: [.Fs, .Stdio], source: .Path { path: "../io" } }
+        Dep { name: "bstr", source: .Path { path: "../bstr" } }
+    ]
+}

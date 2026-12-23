@@ -1,0 +1,3857 @@
+{
+  "revision": "17bdeb348ab619db53feba763fdfa97ba210ee94",
+  "checkpoints": {
+    "1m-queue/bam-only-depth-t1.json": {
+      "started_utc": "2026-11-26T15:31:21.554792+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "only-depth",
+      "flags": [
+        "-t",
+        "1"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            5.429948129999502,
+            5.10682844799976,
+            5.398200903000543
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 5.400359130999277,
+          "median_s": 5.398200903000543
+        },
+        "Zig fast": {
+          "sha256": "407ab1faba6c27059f7cd35ff22cf3470be0755a7f25242ea85f31d4e2245302",
+          "wall_s": [
+            0.8977444709998963,
+            0.8922333999998955,
+            0.8867575679996662
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 0.9006590030003281,
+          "median_s": 0.8922333999998955
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.9446262820001721,
+            0.949753519999831,
+            0.9579639500007033
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 0.9413897670001461,
+          "median_s": 0.949753519999831
+        },
+        "Zig safe": {
+          "sha256": "c85a86e1e39b4194aba710fe8c8ba4b07f60e61888aea1d46a1e8da4d7e923ca",
+          "wall_s": [
+            1.0519501419994413,
+            1.0060092189996794,
+            1.0510248149994368
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 1.0540627480004332,
+          "median_s": 1.0510248149994368
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.8455191110006126,
+            0.8385555590002696,
+            0.8111899850000555
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 0.8500299649995213,
+          "median_s": 0.8385555590002696
+        }
+      },
+      "output_sha256": "57f182a10a33bee61a2e002b064f3cef9d4dbe2e935f0e701ef8bba1e8fc6570",
+      "source_sha256": "f71e4f9c786fb517a54c30d09e2c54e9abb63ecdd79f948779baec29fbbdb064"
+    },
+    "tuned/bam-only-depth-t1.json": {
+      "started_utc": "2026-11-26T16:29:17.758797+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "only-depth",
+      "flags": [
+        "-t",
+        "1"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "input_bytes": 109209558,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            5.192147355000998,
+            5.221316665998529,
+            5.3563447809992795
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 5.343985545998294,
+          "median_s": 5.221316665998529,
+          "cpu_s": [
+            6.4494240000000005,
+            6.425565999999999,
+            6.591492999999997
+          ],
+          "median_cpu_s": 6.4494240000000005,
+          "peak_rss_kib": [
+            65628,
+            65620,
+            65368
+          ],
+          "median_peak_rss_kib": 65620
+        },
+        "Zig fast": {
+          "sha256": "2db833ae4c96a3926e83fe712a392ade33fa635ebeb9ac23c8f3c8e380c776b8",
+          "wall_s": [
+            0.674040634999983,
+            0.6667901669989078,
+            0.6846303430011176
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.6639552149990777,
+          "median_s": 0.674040634999983,
+          "cpu_s": [
+            0.7398399999999987,
+            0.7318509999999998,
+            0.7489480000000048
+          ],
+          "median_cpu_s": 0.7398399999999987,
+          "peak_rss_kib": [
+            10424,
+            10420,
+            10420
+          ],
+          "median_peak_rss_kib": 10420
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.9002865889997338,
+            0.9273577680014569,
+            0.9202684480005701
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.9964416470011201,
+          "median_s": 0.9202684480005701,
+          "cpu_s": [
+            0.969705,
+            0.9986879999999996,
+            0.9929109999999941
+          ],
+          "median_cpu_s": 0.9929109999999941,
+          "peak_rss_kib": [
+            15872,
+            15872,
+            15872
+          ],
+          "median_peak_rss_kib": 15872
+        },
+        "Zig safe": {
+          "sha256": "aeb5ad2d9062c9fe917620641398706d2a5d1d09947860c3b60e2bb6ce47b9c7",
+          "wall_s": [
+            0.7066579420006747,
+            0.7039021119999234,
+            0.7060748510011763
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.7066850640003395,
+          "median_s": 0.7060748510011763,
+          "cpu_s": [
+            0.7808580000000003,
+            0.7785079999999982,
+            0.778974000000002
+          ],
+          "median_cpu_s": 0.778974000000002,
+          "peak_rss_kib": [
+            10908,
+            10756,
+            10920
+          ],
+          "median_peak_rss_kib": 10908
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.8221715040017443,
+            0.7638298840010975,
+            0.8452121180016547
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.840848152000035,
+          "median_s": 0.8221715040017443,
+          "cpu_s": [
+            0.9115300000000006,
+            0.837797000000001,
+            0.934072
+          ],
+          "median_cpu_s": 0.9115300000000006,
+          "peak_rss_kib": [
+            21760,
+            21504,
+            21504
+          ],
+          "median_peak_rss_kib": 21504
+        }
+      },
+      "output_sha256": "57f182a10a33bee61a2e002b064f3cef9d4dbe2e935f0e701ef8bba1e8fc6570",
+      "source_sha256": "cb34c6ec9438f0ea06c356386d4466954558bf31cdaec453a5ab842c14818dd4"
+    },
+    "release/bam-only-depth-t1.json": {
+      "started_utc": "2026-11-26T16:34:08.931062+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "only-depth",
+      "flags": [
+        "-t",
+        "1"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "input_bytes": 109209558,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            5.305572209999809,
+            5.215564854999684,
+            5.224315810000917
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 5.231788377001067,
+          "median_s": 5.224315810000917,
+          "cpu_s": [
+            6.545505000000002,
+            6.449261,
+            6.470444999999999
+          ],
+          "median_cpu_s": 6.470444999999999,
+          "peak_rss_kib": [
+            65624,
+            65624,
+            65620
+          ],
+          "median_peak_rss_kib": 65624
+        },
+        "Zig fast": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "wall_s": [
+            0.6730448050002451,
+            0.6725927669995144,
+            0.6844952840001497
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.6330876989995886,
+          "median_s": 0.6730448050002451,
+          "cpu_s": [
+            0.7318859999999988,
+            0.7312529999999988,
+            0.7430260000000004
+          ],
+          "median_cpu_s": 0.7318859999999988,
+          "peak_rss_kib": [
+            10420,
+            10416,
+            10416
+          ],
+          "median_peak_rss_kib": 10416
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.920531003999713,
+            0.9416607409984863,
+            0.9406440559996554
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.9459361859990167,
+          "median_s": 0.9406440559996554,
+          "cpu_s": [
+            0.9970379999999999,
+            1.0119749999999992,
+            1.0196410000000018
+          ],
+          "median_cpu_s": 1.0119749999999992,
+          "peak_rss_kib": [
+            15872,
+            15872,
+            15872
+          ],
+          "median_peak_rss_kib": 15872
+        },
+        "Zig safe": {
+          "sha256": "ca42ff96d1dce415fd73886365983609a882799ba33fab28717abbd6028073fc",
+          "wall_s": [
+            0.7211141629995836,
+            0.6972726240001066,
+            0.7091766810008266
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.6741088660000969,
+          "median_s": 0.7091766810008266,
+          "cpu_s": [
+            0.7967590000000004,
+            0.7713620000000017,
+            0.7817090000000029
+          ],
+          "median_cpu_s": 0.7817090000000029,
+          "peak_rss_kib": [
+            10760,
+            10908,
+            10760
+          ],
+          "median_peak_rss_kib": 10760
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.8205597800006217,
+            0.8278771710010915,
+            0.8419765689995984
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.8306487509998988,
+          "median_s": 0.8278771710010915,
+          "cpu_s": [
+            0.9103169999999996,
+            0.9140569999999983,
+            0.9299699999999969
+          ],
+          "median_cpu_s": 0.9140569999999983,
+          "peak_rss_kib": [
+            21504,
+            21760,
+            21504
+          ],
+          "median_peak_rss_kib": 21504
+        }
+      },
+      "output_sha256": "57f182a10a33bee61a2e002b064f3cef9d4dbe2e935f0e701ef8bba1e8fc6570",
+      "source_sha256": "fbf2686bb005d129844d3516bdf0740441b86beba1624e87f10c4dc8fe74bb56"
+    },
+    "1m-queue/bam-only-depth-t8.json": {
+      "started_utc": "2026-11-26T15:34:21.118840+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "only-depth",
+      "flags": [
+        "-t",
+        "8"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            2.2349327980000453,
+            2.268146106999666,
+            2.0564966060001098
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 2.036757239000508,
+          "median_s": 2.2349327980000453
+        },
+        "Zig fast": {
+          "sha256": "407ab1faba6c27059f7cd35ff22cf3470be0755a7f25242ea85f31d4e2245302",
+          "wall_s": [
+            0.41777816800004075,
+            0.44621162000021286,
+            0.4223053319992687
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 0.44463248800002475,
+          "median_s": 0.4223053319992687
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.2861972059999971,
+            0.2778372130005664,
+            0.2660559360001571
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 0.2772882799999934,
+          "median_s": 0.2778372130005664
+        },
+        "Zig safe": {
+          "sha256": "c85a86e1e39b4194aba710fe8c8ba4b07f60e61888aea1d46a1e8da4d7e923ca",
+          "wall_s": [
+            0.48575698500008,
+            0.5050886490007542,
+            0.4945368500002587
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 0.4985649200007174,
+          "median_s": 0.4945368500002587
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.22285095299957902,
+            0.21760003400049754,
+            0.2147355619999871
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 0.20232963000034943,
+          "median_s": 0.21760003400049754
+        }
+      },
+      "output_sha256": "57f182a10a33bee61a2e002b064f3cef9d4dbe2e935f0e701ef8bba1e8fc6570",
+      "source_sha256": "08ef4660727f57ed379c7ef28b3134407a697f29b6cf5e50435e47d12ccaf7a4"
+    },
+    "tuned/bam-only-depth-t8.json": {
+      "started_utc": "2026-11-26T16:26:33.245680+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "only-depth",
+      "flags": [
+        "-t",
+        "8"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 7,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "input_bytes": 109209558,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            2.522413742999561,
+            2.165005016999203,
+            2.4387985820012545,
+            2.250264061998678,
+            2.19627674900039,
+            2.5544368350001605,
+            2.4043618769992463
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 2.407015828999647,
+          "median_s": 2.4043618769992463,
+          "cpu_s": [
+            9.155709,
+            8.045060000000003,
+            8.622976000000003,
+            8.301616,
+            8.109384999999996,
+            8.908098999999996,
+            8.515509999999994
+          ],
+          "median_cpu_s": 8.515509999999994,
+          "peak_rss_kib": [
+            246672,
+            239064,
+            201140,
+            247928,
+            208612,
+            217272,
+            249776
+          ],
+          "median_peak_rss_kib": 239064
+        },
+        "Zig fast": {
+          "sha256": "2db833ae4c96a3926e83fe712a392ade33fa635ebeb9ac23c8f3c8e380c776b8",
+          "wall_s": [
+            0.20632124599978852,
+            0.19992298999932245,
+            0.22703345499940042,
+            0.2257551410002634,
+            0.20387370900061796,
+            0.2091686519997893,
+            0.22003857100025925
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.19585362100042403,
+          "median_s": 0.2091686519997893,
+          "cpu_s": [
+            0.9428169999999991,
+            0.8734610000000025,
+            1.0510989999999962,
+            1.0404139999999966,
+            0.9198440000000048,
+            0.9582669999999922,
+            1.0397880000000033
+          ],
+          "median_cpu_s": 0.9582669999999922,
+          "peak_rss_kib": [
+            21688,
+            22768,
+            22592,
+            21388,
+            21396,
+            22400,
+            22924
+          ],
+          "median_peak_rss_kib": 22400
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.2789408940006979,
+            0.28379355300057796,
+            0.27132796499972756,
+            0.27997734200107516,
+            0.2776585480005451,
+            0.2733974140010105,
+            0.2808068189988262
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.2978256959995633,
+          "median_s": 0.2789408940006979,
+          "cpu_s": [
+            1.1293350000000002,
+            1.1237400000000015,
+            1.0993000000000022,
+            1.1082730000000005,
+            1.0790940000000013,
+            1.0922420000000006,
+            1.1263859999999912
+          ],
+          "median_cpu_s": 1.1082730000000005,
+          "peak_rss_kib": [
+            68352,
+            68352,
+            68352,
+            68352,
+            68608,
+            68352,
+            68352
+          ],
+          "median_peak_rss_kib": 68352
+        },
+        "Zig safe": {
+          "sha256": "aeb5ad2d9062c9fe917620641398706d2a5d1d09947860c3b60e2bb6ce47b9c7",
+          "wall_s": [
+            0.22450699099863414,
+            0.21917680600017775,
+            0.20717225299995334,
+            0.2043746139988798,
+            0.21237645500150393,
+            0.21472435899886477,
+            0.20051926399901276
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.19689319000099204,
+          "median_s": 0.21237645500150393,
+          "cpu_s": [
+            0.9828800000000006,
+            0.959442999999998,
+            0.913190999999995,
+            0.9090170000000004,
+            0.9743910000000007,
+            0.9754189999999987,
+            0.9021980000000056
+          ],
+          "median_cpu_s": 0.959442999999998,
+          "peak_rss_kib": [
+            21600,
+            21744,
+            22484,
+            21532,
+            21568,
+            21592,
+            21544
+          ],
+          "median_peak_rss_kib": 21592
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.22286048400019354,
+            0.24647272399852227,
+            0.21917649500028347,
+            0.21844601800148666,
+            0.22339433699926303,
+            0.2165622770007758,
+            0.21918768400064437
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.22367180299988831,
+          "median_s": 0.21918768400064437,
+          "cpu_s": [
+            0.9009929999999993,
+            0.9377179999999994,
+            0.8845430000000025,
+            0.8860110000000008,
+            0.9028279999999995,
+            0.880926000000013,
+            0.8845390000000073
+          ],
+          "median_cpu_s": 0.8860110000000008,
+          "peak_rss_kib": [
+            63744,
+            63744,
+            63232,
+            63744,
+            63488,
+            63488,
+            63744
+          ],
+          "median_peak_rss_kib": 63744
+        }
+      },
+      "output_sha256": "57f182a10a33bee61a2e002b064f3cef9d4dbe2e935f0e701ef8bba1e8fc6570",
+      "source_sha256": "f0bfbce8d24cc1b3188160872762dc0c1e6080a82b1c58caf8af0706e4b49345"
+    },
+    "release/bam-only-depth-t8.json": {
+      "started_utc": "2026-11-26T16:31:26.992489+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "only-depth",
+      "flags": [
+        "-t",
+        "8"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 7,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "input_bytes": 109209558,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            2.2631272730013734,
+            2.125243522999881,
+            2.5458328509994317,
+            2.2669751920002454,
+            2.459248840001237,
+            2.44695922199935,
+            2.2071856960010336
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 2.425868583999545,
+          "median_s": 2.2669751920002454,
+          "cpu_s": [
+            8.314692,
+            8.072614,
+            8.836014000000002,
+            8.305429999999998,
+            8.671452000000004,
+            8.700447000000002,
+            8.152293000000007
+          ],
+          "median_cpu_s": 8.314692,
+          "peak_rss_kib": [
+            246888,
+            218472,
+            203196,
+            229720,
+            223148,
+            241428,
+            240316
+          ],
+          "median_peak_rss_kib": 229720
+        },
+        "Zig fast": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "wall_s": [
+            0.17118119100086915,
+            0.17812855900046998,
+            0.177386032000868,
+            0.16046265300064988,
+            0.1702406799995515,
+            0.19628023999939614,
+            0.16850259199964057
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.17754615400008333,
+          "median_s": 0.17118119100086915,
+          "cpu_s": [
+            0.7381829999999996,
+            0.796625999999999,
+            0.7992449999999973,
+            0.7460450000000041,
+            0.7861199999999968,
+            0.8422799999999988,
+            0.786648999999997
+          ],
+          "median_cpu_s": 0.786648999999997,
+          "peak_rss_kib": [
+            29936,
+            29708,
+            29544,
+            29508,
+            29352,
+            29588,
+            29332
+          ],
+          "median_peak_rss_kib": 29544
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.2732771010014403,
+            0.27786273599849665,
+            0.27047203199981595,
+            0.27021800900001836,
+            0.27644675000010466,
+            0.27723161799985974,
+            0.2709627049989649
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.2756812550014729,
+          "median_s": 0.2732771010014403,
+          "cpu_s": [
+            1.0875580000000002,
+            1.1076229999999998,
+            1.078148000000004,
+            1.0924520000000033,
+            1.1191480000000045,
+            1.097404000000001,
+            1.0814079999999926
+          ],
+          "median_cpu_s": 1.0924520000000033,
+          "peak_rss_kib": [
+            68352,
+            68352,
+            68352,
+            68352,
+            68352,
+            68352,
+            68352
+          ],
+          "median_peak_rss_kib": 68352
+        },
+        "Zig safe": {
+          "sha256": "ca42ff96d1dce415fd73886365983609a882799ba33fab28717abbd6028073fc",
+          "wall_s": [
+            0.1959353080001165,
+            0.22000896799909242,
+            0.19558007400155475,
+            0.18327045099977113,
+            0.17540494199965906,
+            0.1826482729993586,
+            0.19638669999949343
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.1825052139993204,
+          "median_s": 0.19558007400155475,
+          "cpu_s": [
+            0.890363999999999,
+            0.8823350000000012,
+            0.8847669999999992,
+            0.7805119999999945,
+            0.7945449999999994,
+            0.8171010000000045,
+            0.8933430000000051
+          ],
+          "median_cpu_s": 0.8823350000000012,
+          "peak_rss_kib": [
+            30488,
+            30836,
+            30520,
+            30628,
+            30484,
+            30464,
+            30484
+          ],
+          "median_peak_rss_kib": 30488
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.2187390460003371,
+            0.22066231400094694,
+            0.221260270998755,
+            0.2334161809994839,
+            0.21871158400062995,
+            0.2124486609991436,
+            0.21716699799981143
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.2185407929991925,
+          "median_s": 0.2187390460003371,
+          "cpu_s": [
+            0.8959310000000009,
+            0.8950289999999987,
+            0.8955310000000001,
+            0.9402629999999945,
+            0.8984210000000008,
+            0.8883609999999926,
+            0.8841139999999967
+          ],
+          "median_cpu_s": 0.8955310000000001,
+          "peak_rss_kib": [
+            63744,
+            63232,
+            63488,
+            63488,
+            63744,
+            63744,
+            63744
+          ],
+          "median_peak_rss_kib": 63744
+        }
+      },
+      "output_sha256": "57f182a10a33bee61a2e002b064f3cef9d4dbe2e935f0e701ef8bba1e8fc6570",
+      "source_sha256": "812c584d0a28d91027a221a37c5bfd1caefafdfc70661ffb074f6e8f6af37824"
+    },
+    "1m-queue/bam-base-depth-t1.json": {
+      "started_utc": "2026-11-26T15:31:59.609151+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "1"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            8.41824386799999,
+            7.9997108219995425,
+            8.131741664999936
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 8.309460032000061,
+          "median_s": 8.131741664999936
+        },
+        "Zig fast": {
+          "sha256": "407ab1faba6c27059f7cd35ff22cf3470be0755a7f25242ea85f31d4e2245302",
+          "wall_s": [
+            6.292885627999567,
+            6.124795068999447,
+            6.1239923009998165
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 6.00108530199941,
+          "median_s": 6.124795068999447
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            4.948773064999841,
+            4.925317029000325,
+            4.836092879999342
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 4.959936270000071,
+          "median_s": 4.925317029000325
+        },
+        "Zig safe": {
+          "sha256": "c85a86e1e39b4194aba710fe8c8ba4b07f60e61888aea1d46a1e8da4d7e923ca",
+          "wall_s": [
+            9.093023166000421,
+            9.062842528000147,
+            8.840343395000673
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 9.053855705999922,
+          "median_s": 9.062842528000147
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            3.301586382000096,
+            3.2098813060001703,
+            3.260273990999849
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 3.2682463430001008,
+          "median_s": 3.260273990999849
+        }
+      },
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f",
+      "source_sha256": "f204d24a0e876f62241c1d33c667cd1a28e3aaef3cf4bc912560076c89a4d811"
+    },
+    "tuned/bam-base-depth-t1.json": {
+      "started_utc": "2026-11-26T16:29:52.962377+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "1"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "input_bytes": 109209558,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            8.475859219000995,
+            8.46521918000144,
+            8.082449506999183
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 8.271448714000144,
+          "median_s": 8.46521918000144,
+          "cpu_s": [
+            11.939376999999997,
+            11.936766000000002,
+            11.451871000000008
+          ],
+          "median_cpu_s": 11.936766000000002,
+          "peak_rss_kib": [
+            485348,
+            485624,
+            485624
+          ],
+          "median_peak_rss_kib": 485624
+        },
+        "Zig fast": {
+          "sha256": "2db833ae4c96a3926e83fe712a392ade33fa635ebeb9ac23c8f3c8e380c776b8",
+          "wall_s": [
+            2.018394836999505,
+            1.956891550000364,
+            1.880708073000278
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 1.979081376999602,
+          "median_s": 1.956891550000364,
+          "cpu_s": [
+            2.454987000000001,
+            2.3825020000000023,
+            2.29868299999999
+          ],
+          "median_cpu_s": 2.3825020000000023,
+          "peak_rss_kib": [
+            45396,
+            45392,
+            45396
+          ],
+          "median_peak_rss_kib": 45396
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            4.998669958999017,
+            5.032261095000649,
+            4.754766918998939
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 4.985705634000624,
+          "median_s": 4.998669958999017,
+          "cpu_s": [
+            5.9279829999999984,
+            5.8726,
+            5.676890000000004
+          ],
+          "median_cpu_s": 5.8726,
+          "peak_rss_kib": [
+            163072,
+            162816,
+            163072
+          ],
+          "median_peak_rss_kib": 163072
+        },
+        "Zig safe": {
+          "sha256": "aeb5ad2d9062c9fe917620641398706d2a5d1d09947860c3b60e2bb6ce47b9c7",
+          "wall_s": [
+            2.347047172999737,
+            2.2799373580000974,
+            2.1275257440011046
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 2.321608103999097,
+          "median_s": 2.2799373580000974,
+          "cpu_s": [
+            2.777413000000001,
+            2.7075540000000036,
+            2.5412759999999963
+          ],
+          "median_cpu_s": 2.7075540000000036,
+          "peak_rss_kib": [
+            53852,
+            53760,
+            53760
+          ],
+          "median_peak_rss_kib": 53760
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            3.328514584000004,
+            3.3371518780004408,
+            3.1693489629997202
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 3.3449679330005893,
+          "median_s": 3.328514584000004,
+          "cpu_s": [
+            4.25408,
+            4.206223999999997,
+            3.7710589999999975
+          ],
+          "median_cpu_s": 4.206223999999997,
+          "peak_rss_kib": [
+            186564,
+            186368,
+            186888
+          ],
+          "median_peak_rss_kib": 186564
+        }
+      },
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f",
+      "source_sha256": "4f4105640472a486018985f3aa4977e99de27970be125844631cb4bdccee7f40"
+    },
+    "release/bam-base-depth-t1.json": {
+      "started_utc": "2026-11-26T16:34:43.918043+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "1"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "input_bytes": 109209558,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            8.153888647999338,
+            8.145792074999918,
+            8.085463610999795
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 8.085765054000149,
+          "median_s": 8.145792074999918,
+          "cpu_s": [
+            11.539749000000002,
+            11.505522000000001,
+            11.450325999999993
+          ],
+          "median_cpu_s": 11.505522000000001,
+          "peak_rss_kib": [
+            485604,
+            485600,
+            485316
+          ],
+          "median_peak_rss_kib": 485600
+        },
+        "Zig fast": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "wall_s": [
+            1.7575719330016,
+            1.941129891998571,
+            1.9623062030004803
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 1.976181968999299,
+          "median_s": 1.941129891998571,
+          "cpu_s": [
+            2.1615619999999973,
+            2.3625409999999967,
+            2.371047000000001
+          ],
+          "median_cpu_s": 2.3625409999999967,
+          "peak_rss_kib": [
+            45396,
+            45396,
+            45396
+          ],
+          "median_peak_rss_kib": 45396
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            4.82217316400056,
+            4.859658679999484,
+            4.8472688580004615
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 4.856872716998623,
+          "median_s": 4.8472688580004615,
+          "cpu_s": [
+            5.322243000000001,
+            5.739456999999996,
+            5.350378000000006
+          ],
+          "median_cpu_s": 5.350378000000006,
+          "peak_rss_kib": [
+            163072,
+            163072,
+            163072
+          ],
+          "median_peak_rss_kib": 163072
+        },
+        "Zig safe": {
+          "sha256": "ca42ff96d1dce415fd73886365983609a882799ba33fab28717abbd6028073fc",
+          "wall_s": [
+            2.2334757479984546,
+            2.2285157369988156,
+            2.2242496750004648
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 2.2301450340000883,
+          "median_s": 2.2285157369988156,
+          "cpu_s": [
+            2.6549799999999992,
+            2.6616470000000003,
+            2.6420110000000037
+          ],
+          "median_cpu_s": 2.6549799999999992,
+          "peak_rss_kib": [
+            53760,
+            53760,
+            53760
+          ],
+          "median_peak_rss_kib": 53760
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            3.1940591410002526,
+            3.157968196999718,
+            3.1664037260015903
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 3.2409391080000205,
+          "median_s": 3.1664037260015903,
+          "cpu_s": [
+            4.0315449999999995,
+            4.029154000000002,
+            3.6379979999999996
+          ],
+          "median_cpu_s": 4.029154000000002,
+          "peak_rss_kib": [
+            186304,
+            186304,
+            186620
+          ],
+          "median_peak_rss_kib": 186304
+        }
+      },
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f",
+      "source_sha256": "4f24f60f53f500411845cd264342dabb52507adf04d721283743e7e7c2558c93"
+    },
+    "1m-queue/bam-base-depth-t8.json": {
+      "started_utc": "2026-11-26T15:34:36.906925+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "8"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            5.0469224800008305,
+            5.060317219999888,
+            5.080156207000073
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 5.04691393200028,
+          "median_s": 5.060317219999888
+        },
+        "Zig fast": {
+          "sha256": "407ab1faba6c27059f7cd35ff22cf3470be0755a7f25242ea85f31d4e2245302",
+          "wall_s": [
+            6.4468963380004425,
+            5.4809929490002105,
+            5.4962941220001085
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 5.45333222499994,
+          "median_s": 5.4962941220001085
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            1.2894615020004494,
+            1.2935348630007866,
+            1.290301788000761
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 1.312688715999684,
+          "median_s": 1.290301788000761
+        },
+        "Zig safe": {
+          "sha256": "c85a86e1e39b4194aba710fe8c8ba4b07f60e61888aea1d46a1e8da4d7e923ca",
+          "wall_s": [
+            8.220403141999668,
+            8.271522801999708,
+            8.249788898000588
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 8.2881152989994,
+          "median_s": 8.249788898000588
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            1.026636241000233,
+            1.007334176999393,
+            0.987357487000736
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 0.9992276670000138,
+          "median_s": 1.007334176999393
+        }
+      },
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f",
+      "source_sha256": "fd6578fc208deeb49850f48dffc6f6f9a9cba5d66f931cde5db5449c9bda208b"
+    },
+    "tuned/bam-base-depth-t8.json": {
+      "started_utc": "2026-11-26T16:28:30.529651+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "8"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "input_bytes": 109209558,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            5.008651225998619,
+            5.0287663099989,
+            5.01762490100009
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 5.118797289000213,
+          "median_s": 5.01762490100009,
+          "cpu_s": [
+            12.946499000000001,
+            13.071316999999997,
+            12.968923999999998
+          ],
+          "median_cpu_s": 12.968923999999998,
+          "peak_rss_kib": [
+            2247436,
+            2172316,
+            2225460
+          ],
+          "median_peak_rss_kib": 2225460
+        },
+        "Zig fast": {
+          "sha256": "2db833ae4c96a3926e83fe712a392ade33fa635ebeb9ac23c8f3c8e380c776b8",
+          "wall_s": [
+            0.7706710660004319,
+            0.7644587740014686,
+            0.7392900159993587
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 0.7678507799992076,
+          "median_s": 0.7644587740014686,
+          "cpu_s": [
+            2.561287,
+            2.463594000000004,
+            2.4477469999999997
+          ],
+          "median_cpu_s": 2.463594000000004,
+          "peak_rss_kib": [
+            662016,
+            646912,
+            626176
+          ],
+          "median_peak_rss_kib": 646912
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            1.3442403040007775,
+            1.30305361200044,
+            1.3122738679994654
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 1.310376218001693,
+          "median_s": 1.3122738679994654,
+          "cpu_s": [
+            5.896540999999999,
+            5.724291000000003,
+            5.721599999999999
+          ],
+          "median_cpu_s": 5.724291000000003,
+          "peak_rss_kib": [
+            930304,
+            932864,
+            932864
+          ],
+          "median_peak_rss_kib": 932864
+        },
+        "Zig safe": {
+          "sha256": "aeb5ad2d9062c9fe917620641398706d2a5d1d09947860c3b60e2bb6ce47b9c7",
+          "wall_s": [
+            0.9905461389989796,
+            0.9866997249991982,
+            0.969710199000474
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 0.9902177900003153,
+          "median_s": 0.9866997249991982,
+          "cpu_s": [
+            3.239718999999999,
+            3.1296070000000036,
+            3.0908619999999978
+          ],
+          "median_cpu_s": 3.1296070000000036,
+          "peak_rss_kib": [
+            715548,
+            698212,
+            676024
+          ],
+          "median_peak_rss_kib": 698212
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.9954592980011512,
+            1.0051191290003771,
+            0.9514905640007782
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 1.0157448560003104,
+          "median_s": 0.9954592980011512,
+          "cpu_s": [
+            4.359933999999999,
+            4.353399999999997,
+            4.201421
+          ],
+          "median_cpu_s": 4.353399999999997,
+          "peak_rss_kib": [
+            988072,
+            982936,
+            984704
+          ],
+          "median_peak_rss_kib": 984704
+        }
+      },
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f",
+      "source_sha256": "5acfdfebb57dfff121985842e73d71bc20a481c95665f949283dcd4b4cb88106"
+    },
+    "release/bam-base-depth-t8.json": {
+      "started_utc": "2026-11-26T16:33:21.213394+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "8"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "input_bytes": 109209558,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            5.062821675999658,
+            5.110570512000777,
+            5.061308656999245
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 5.058920456998749,
+          "median_s": 5.062821675999658,
+          "cpu_s": [
+            13.098363,
+            13.198869000000002,
+            12.913184000000001
+          ],
+          "median_cpu_s": 13.098363,
+          "peak_rss_kib": [
+            2254504,
+            2202044,
+            2189060
+          ],
+          "median_peak_rss_kib": 2202044
+        },
+        "Zig fast": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "wall_s": [
+            0.7388018090005062,
+            0.7760965840006975,
+            0.7459067210002104
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 0.7473545560005732,
+          "median_s": 0.7459067210002104,
+          "cpu_s": [
+            2.442736,
+            2.4704599999999957,
+            2.449490000000001
+          ],
+          "median_cpu_s": 2.449490000000001,
+          "peak_rss_kib": [
+            646144,
+            641024,
+            641792
+          ],
+          "median_peak_rss_kib": 641792
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            1.3274271030004456,
+            1.3085409900013474,
+            1.3159599760001583
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 1.2945833190005942,
+          "median_s": 1.3159599760001583,
+          "cpu_s": [
+            5.767102000000001,
+            5.735058,
+            5.714013999999999
+          ],
+          "median_cpu_s": 5.735058,
+          "peak_rss_kib": [
+            932864,
+            932864,
+            933120
+          ],
+          "median_peak_rss_kib": 932864
+        },
+        "Zig safe": {
+          "sha256": "ca42ff96d1dce415fd73886365983609a882799ba33fab28717abbd6028073fc",
+          "wall_s": [
+            0.9264384250000148,
+            0.9140385880000395,
+            0.9019801349986665
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 0.9448567700001149,
+          "median_s": 0.9140385880000395,
+          "cpu_s": [
+            3.1575670000000002,
+            3.1099820000000022,
+            3.162196999999999
+          ],
+          "median_cpu_s": 3.1575670000000002,
+          "peak_rss_kib": [
+            660432,
+            703472,
+            656920
+          ],
+          "median_peak_rss_kib": 660432
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            1.005449428999782,
+            1.0096553380008118,
+            0.9927934479983378
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 0.9654129729988199,
+          "median_s": 1.005449428999782,
+          "cpu_s": [
+            4.331372999999999,
+            4.348885999999997,
+            4.325984000000005
+          ],
+          "median_cpu_s": 4.331372999999999,
+          "peak_rss_kib": [
+            987308,
+            984172,
+            983352
+          ],
+          "median_peak_rss_kib": 984172
+        }
+      },
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f",
+      "source_sha256": "d54e3a530f2de722cc33f58be08eee776ef4f5e94f720310782a80fa87b18aa0"
+    },
+    "1m-queue/cram-only-depth-t8.json": {
+      "started_utc": "2026-11-26T15:36:12.796687+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "only-depth",
+      "flags": [
+        "-t",
+        "8",
+        "-r",
+        "paper-chr20.fa"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb-ref.cram",
+      "input_sha256": "9223205fe807922e34640c801a2c71c806b0d090db915f9c6ef884955fcc1cb2",
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            2.332790675999604,
+            2.2989916240003367,
+            2.3677742270001545
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 2.5710432739997486,
+          "median_s": 2.332790675999604
+        },
+        "Zig fast": {
+          "sha256": "407ab1faba6c27059f7cd35ff22cf3470be0755a7f25242ea85f31d4e2245302",
+          "wall_s": [
+            0.7856095619999905,
+            0.7993865839998762,
+            0.7979737750001732
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 0.7805226239997864,
+          "median_s": 0.7979737750001732
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.7846836150001764,
+            0.7833295049995286,
+            0.7965875840000081
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 0.7841258210000888,
+          "median_s": 0.7846836150001764
+        },
+        "Zig safe": {
+          "sha256": "c85a86e1e39b4194aba710fe8c8ba4b07f60e61888aea1d46a1e8da4d7e923ca",
+          "wall_s": [
+            0.9308623859997169,
+            0.8669793190001656,
+            0.885303446000762
+          ],
+          "output_bytes": 83935154,
+          "warmup_s": 0.863998456000445,
+          "median_s": 0.885303446000762
+        }
+      },
+      "output_sha256": "57f182a10a33bee61a2e002b064f3cef9d4dbe2e935f0e701ef8bba1e8fc6570",
+      "source_sha256": "0ae41f9df6118e7277ce0bacf7b1ecf409a99c865b9249df0e6d41d0d43974e8"
+    },
+    "tuned/cram-only-depth-t8.json": {
+      "started_utc": "2026-11-26T16:27:02.518546+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "only-depth",
+      "flags": [
+        "-t",
+        "8",
+        "-r",
+        "paper-chr20.fa"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb-ref.cram",
+      "input_sha256": "9223205fe807922e34640c801a2c71c806b0d090db915f9c6ef884955fcc1cb2",
+      "input_bytes": 29163621,
+      "auxiliary_inputs": {
+        "paper-chr20.fa": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7"
+      },
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            2.2868287900000723,
+            2.874118114999874,
+            2.4864441900008387
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 2.519555868999305,
+          "median_s": 2.4864441900008387,
+          "cpu_s": [
+            8.710441999999999,
+            9.973521000000002,
+            9.191185000000004
+          ],
+          "median_cpu_s": 9.191185000000004,
+          "peak_rss_kib": [
+            275368,
+            302600,
+            291736
+          ],
+          "median_peak_rss_kib": 291736
+        },
+        "Zig fast": {
+          "sha256": "2db833ae4c96a3926e83fe712a392ade33fa635ebeb9ac23c8f3c8e380c776b8",
+          "wall_s": [
+            0.2607472739982768,
+            0.29314023000006273,
+            0.31493837100060773
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.2966198779995466,
+          "median_s": 0.29314023000006273,
+          "cpu_s": [
+            0.9585130000000015,
+            0.9948799999999984,
+            1.0099790000000013
+          ],
+          "median_cpu_s": 0.9948799999999984,
+          "peak_rss_kib": [
+            117992,
+            112776,
+            119132
+          ],
+          "median_peak_rss_kib": 117992
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.7889690289994178,
+            0.776257698000336,
+            0.7921490739990986
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.7688356149992615,
+          "median_s": 0.7889690289994178,
+          "cpu_s": [
+            3.512094,
+            3.4509060000000016,
+            3.5085289999999985
+          ],
+          "median_cpu_s": 3.5085289999999985,
+          "peak_rss_kib": [
+            160000,
+            160000,
+            159744
+          ],
+          "median_peak_rss_kib": 160000
+        },
+        "Zig safe": {
+          "sha256": "aeb5ad2d9062c9fe917620641398706d2a5d1d09947860c3b60e2bb6ce47b9c7",
+          "wall_s": [
+            0.30711288300153683,
+            0.3014616050004406,
+            0.3327284220013098
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.30223783399924287,
+          "median_s": 0.30711288300153683,
+          "cpu_s": [
+            1.0874429999999995,
+            1.0690300000000006,
+            1.0618399999999957
+          ],
+          "median_cpu_s": 1.0690300000000006,
+          "peak_rss_kib": [
+            114776,
+            110128,
+            102124
+          ],
+          "median_peak_rss_kib": 110128
+        }
+      },
+      "output_sha256": "57f182a10a33bee61a2e002b064f3cef9d4dbe2e935f0e701ef8bba1e8fc6570",
+      "source_sha256": "a696713bb182615cb37b61d13e3b1ea979527ab16b4c6c3f3cd9a0475a3be98e"
+    },
+    "release/cram-only-depth-t8.json": {
+      "started_utc": "2026-11-26T16:31:55.446272+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "only-depth",
+      "flags": [
+        "-t",
+        "8",
+        "-r",
+        "paper-chr20.fa"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb-ref.cram",
+      "input_sha256": "9223205fe807922e34640c801a2c71c806b0d090db915f9c6ef884955fcc1cb2",
+      "input_bytes": 29163621,
+      "auxiliary_inputs": {
+        "paper-chr20.fa": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7"
+      },
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            2.3098944929988647,
+            2.2619666409991623,
+            2.5095559490000596
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 2.5515816299994185,
+          "median_s": 2.3098944929988647,
+          "cpu_s": [
+            8.823547000000001,
+            8.756564,
+            9.253326999999999
+          ],
+          "median_cpu_s": 8.823547000000001,
+          "peak_rss_kib": [
+            298004,
+            292980,
+            268284
+          ],
+          "median_peak_rss_kib": 292980
+        },
+        "Zig fast": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "wall_s": [
+            0.27136340899960487,
+            0.2643693979989621,
+            0.26447821800138627
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.27877665300002263,
+          "median_s": 0.26447821800138627,
+          "cpu_s": [
+            0.9810649999999994,
+            0.9560109999999993,
+            0.9729760000000036
+          ],
+          "median_cpu_s": 0.9729760000000036,
+          "peak_rss_kib": [
+            119880,
+            119136,
+            115848
+          ],
+          "median_peak_rss_kib": 119136
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.8035018789996684,
+            0.8037594310007989,
+            0.7975668969993421
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.7923956100003124,
+          "median_s": 0.8035018789996684,
+          "cpu_s": [
+            3.530883000000001,
+            3.5118530000000026,
+            3.5034170000000016
+          ],
+          "median_cpu_s": 3.5118530000000026,
+          "peak_rss_kib": [
+            159488,
+            159488,
+            160000
+          ],
+          "median_peak_rss_kib": 159488
+        },
+        "Zig safe": {
+          "sha256": "ca42ff96d1dce415fd73886365983609a882799ba33fab28717abbd6028073fc",
+          "wall_s": [
+            0.30600656400019943,
+            0.3124537079984293,
+            0.30953959900034533
+          ],
+          "extra_flags": [],
+          "output_bytes": 83935154,
+          "warmup_s": 0.30757781000102113,
+          "median_s": 0.30953959900034533,
+          "cpu_s": [
+            1.0757839999999974,
+            1.1316319999999997,
+            1.0913179999999985
+          ],
+          "median_cpu_s": 1.0913179999999985,
+          "peak_rss_kib": [
+            111836,
+            113300,
+            111640
+          ],
+          "median_peak_rss_kib": 111836
+        }
+      },
+      "output_sha256": "57f182a10a33bee61a2e002b064f3cef9d4dbe2e935f0e701ef8bba1e8fc6570",
+      "source_sha256": "0957ac75f86719ea27310b75676f81f3732ae9818332946790ba6a6ce65f309f"
+    },
+    "1m-queue/cram-base-depth-t8.json": {
+      "started_utc": "2026-11-26T15:36:33.386100+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "8",
+        "-r",
+        "paper-chr20.fa"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb-ref.cram",
+      "input_sha256": "9223205fe807922e34640c801a2c71c806b0d090db915f9c6ef884955fcc1cb2",
+      "input_bytes": 29163621,
+      "auxiliary_inputs": {
+        "paper-chr20.fa": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7"
+      },
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            5.402488878999975,
+            5.442069464000269,
+            5.4396061750003355
+          ],
+          "output_bytes": 589954629,
+          "warmup_s": 5.409245421000378,
+          "median_s": 5.4396061750003355
+        },
+        "Zig fast": {
+          "sha256": "407ab1faba6c27059f7cd35ff22cf3470be0755a7f25242ea85f31d4e2245302",
+          "wall_s": [
+            6.620224485999643,
+            6.646254157999465,
+            6.678970341000422
+          ],
+          "output_bytes": 589954629,
+          "warmup_s": 6.635487710000234,
+          "median_s": 6.646254157999465
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            1.8446608430003835,
+            1.84095227600028,
+            1.8952478100000008
+          ],
+          "output_bytes": 589954629,
+          "warmup_s": 1.800561865000418,
+          "median_s": 1.8446608430003835
+        },
+        "Zig safe": {
+          "sha256": "c85a86e1e39b4194aba710fe8c8ba4b07f60e61888aea1d46a1e8da4d7e923ca",
+          "wall_s": [
+            9.515576388000227,
+            9.467965341999843,
+            9.50082640599976
+          ],
+          "output_bytes": 589954629,
+          "warmup_s": 9.601430190000428,
+          "median_s": 9.50082640599976
+        }
+      },
+      "output_sha256": "e4b5a79a52feaedb58f7af7d658ecee4468dd1e865e8315d9b7070261bf06cd0",
+      "source_sha256": "39d3375799877aa7fda690ca11bcc96a28fa240274c4911643b5cd03a8b2f1c4"
+    },
+    "tuned/cram-base-depth-t8.json": {
+      "started_utc": "2026-11-26T16:27:23.308897+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "8",
+        "-r",
+        "paper-chr20.fa"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb-ref.cram",
+      "input_sha256": "9223205fe807922e34640c801a2c71c806b0d090db915f9c6ef884955fcc1cb2",
+      "input_bytes": 29163621,
+      "auxiliary_inputs": {
+        "paper-chr20.fa": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7"
+      },
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            5.421712573001059,
+            5.426766548998785,
+            5.400737534000655
+          ],
+          "extra_flags": [],
+          "output_bytes": 589954629,
+          "warmup_s": 5.41491412600044,
+          "median_s": 5.421712573001059,
+          "cpu_s": [
+            14.350657000000005,
+            14.584449000000003,
+            14.512424999999997
+          ],
+          "median_cpu_s": 14.512424999999997,
+          "peak_rss_kib": [
+            2253368,
+            2341524,
+            2285720
+          ],
+          "median_peak_rss_kib": 2285720
+        },
+        "Zig fast": {
+          "sha256": "2db833ae4c96a3926e83fe712a392ade33fa635ebeb9ac23c8f3c8e380c776b8",
+          "wall_s": [
+            0.9174836639995192,
+            0.9262228400002641,
+            0.9445752589999756
+          ],
+          "extra_flags": [],
+          "output_bytes": 589954629,
+          "warmup_s": 0.922647978999521,
+          "median_s": 0.9262228400002641,
+          "cpu_s": [
+            3.2188430000000015,
+            3.210540999999999,
+            3.245191000000002
+          ],
+          "median_cpu_s": 3.2188430000000015,
+          "peak_rss_kib": [
+            862056,
+            857396,
+            861756
+          ],
+          "median_peak_rss_kib": 861756
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            1.8112872460005747,
+            1.8526265919990692,
+            1.827465423000831
+          ],
+          "extra_flags": [],
+          "output_bytes": 589954629,
+          "warmup_s": 1.874132118999114,
+          "median_s": 1.827465423000831,
+          "cpu_s": [
+            8.274797999999999,
+            8.261042,
+            8.296321000000006
+          ],
+          "median_cpu_s": 8.274797999999999,
+          "peak_rss_kib": [
+            1044992,
+            1045248,
+            1045248
+          ],
+          "median_peak_rss_kib": 1045248
+        },
+        "Zig safe": {
+          "sha256": "aeb5ad2d9062c9fe917620641398706d2a5d1d09947860c3b60e2bb6ce47b9c7",
+          "wall_s": [
+            1.158814053000242,
+            1.1948753890010266,
+            1.1559778499995446
+          ],
+          "extra_flags": [],
+          "output_bytes": 589954629,
+          "warmup_s": 1.1674671950004267,
+          "median_s": 1.158814053000242,
+          "cpu_s": [
+            4.133059999999997,
+            4.166382999999996,
+            4.215494
+          ],
+          "median_cpu_s": 4.166382999999996,
+          "peak_rss_kib": [
+            733368,
+            731068,
+            710976
+          ],
+          "median_peak_rss_kib": 731068
+        }
+      },
+      "output_sha256": "e4b5a79a52feaedb58f7af7d658ecee4468dd1e865e8315d9b7070261bf06cd0",
+      "source_sha256": "26eeadda240bf924e02b818a6035b4c6641313b623598fd62d82f0d1a684885f"
+    },
+    "release/cram-base-depth-t8.json": {
+      "started_utc": "2026-11-26T16:32:15.228884+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "8",
+        "-r",
+        "paper-chr20.fa"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb-ref.cram",
+      "input_sha256": "9223205fe807922e34640c801a2c71c806b0d090db915f9c6ef884955fcc1cb2",
+      "input_bytes": 29163621,
+      "auxiliary_inputs": {
+        "paper-chr20.fa": "0ff3eab72be69fad01973c2261b965e1e4bd6bc49b77bb858d603ffbe11456d7"
+      },
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            5.425513919999503,
+            5.443656680999993,
+            5.414993378000872
+          ],
+          "extra_flags": [],
+          "output_bytes": 589954629,
+          "warmup_s": 5.4245258050013945,
+          "median_s": 5.425513919999503,
+          "cpu_s": [
+            14.40785,
+            14.546422,
+            14.525042000000006
+          ],
+          "median_cpu_s": 14.525042000000006,
+          "peak_rss_kib": [
+            2346032,
+            2087564,
+            2306892
+          ],
+          "median_peak_rss_kib": 2306892
+        },
+        "Zig fast": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "wall_s": [
+            0.9309578319989669,
+            1.0053181250004855,
+            0.9688296990007075
+          ],
+          "extra_flags": [],
+          "output_bytes": 589954629,
+          "warmup_s": 0.8922404280001501,
+          "median_s": 0.9688296990007075,
+          "cpu_s": [
+            3.2185739999999985,
+            3.223917,
+            3.2272950000000016
+          ],
+          "median_cpu_s": 3.223917,
+          "peak_rss_kib": [
+            860060,
+            859464,
+            862452
+          ],
+          "median_peak_rss_kib": 860060
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            1.7889900350000971,
+            1.8494201110006543,
+            1.774663074000273
+          ],
+          "extra_flags": [],
+          "output_bytes": 589954629,
+          "warmup_s": 1.8168446270010463,
+          "median_s": 1.7889900350000971,
+          "cpu_s": [
+            8.109451000000004,
+            8.300897999999993,
+            8.117501
+          ],
+          "median_cpu_s": 8.117501,
+          "peak_rss_kib": [
+            1045248,
+            1045760,
+            1044992
+          ],
+          "median_peak_rss_kib": 1045248
+        },
+        "Zig safe": {
+          "sha256": "ca42ff96d1dce415fd73886365983609a882799ba33fab28717abbd6028073fc",
+          "wall_s": [
+            1.152792672999567,
+            1.1859769789989514,
+            1.1746523120000347
+          ],
+          "extra_flags": [],
+          "output_bytes": 589954629,
+          "warmup_s": 1.1857758139994985,
+          "median_s": 1.1746523120000347,
+          "cpu_s": [
+            4.141340000000001,
+            4.132398000000006,
+            4.098919999999996
+          ],
+          "median_cpu_s": 4.132398000000006,
+          "peak_rss_kib": [
+            747100,
+            759056,
+            754156
+          ],
+          "median_peak_rss_kib": 754156
+        }
+      },
+      "output_sha256": "e4b5a79a52feaedb58f7af7d658ecee4468dd1e865e8315d9b7070261bf06cd0",
+      "source_sha256": "c1fc13159042972f7e3934680d7dcd14c949b70f93ca2bdbd32df7eeada97b4d"
+    },
+    "1m-queue/bam-only-depth-mates-bgzf-t8.json": {
+      "started_utc": "2026-11-26T15:38:16.761237+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "only-depth",
+      "flags": [
+        "-t",
+        "8",
+        "-m",
+        "-Z",
+        "-T2"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "spike-window.bam",
+      "input_sha256": "764056215f86e5306422a080a6a7ac908c0a2b4e42ece60c44e5ef94d2b2ec42",
+      "input_bytes": 3356997,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            0.5499330529992221,
+            0.594650506999642,
+            0.5651063060004162
+          ],
+          "output_bytes": 40172,
+          "warmup_s": 0.5418396920003943,
+          "median_s": 0.5651063060004162
+        },
+        "Zig fast": {
+          "sha256": "407ab1faba6c27059f7cd35ff22cf3470be0755a7f25242ea85f31d4e2245302",
+          "wall_s": [
+            0.06887847399957536,
+            0.07519911100007448,
+            0.07204366699988896
+          ],
+          "output_bytes": 40113,
+          "warmup_s": 0.07098688899986882,
+          "median_s": 0.07204366699988896
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.1030628490007075,
+            0.1133706959999472,
+            0.10986422000041784
+          ],
+          "output_bytes": 40110,
+          "warmup_s": 0.11243743900013214,
+          "median_s": 0.10986422000041784
+        },
+        "Zig safe": {
+          "sha256": "c85a86e1e39b4194aba710fe8c8ba4b07f60e61888aea1d46a1e8da4d7e923ca",
+          "wall_s": [
+            0.07470602699959272,
+            0.07346645800043916,
+            0.07494566900004429
+          ],
+          "output_bytes": 40113,
+          "warmup_s": 0.0726936230003048,
+          "median_s": 0.07470602699959272
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.08014904799983924,
+            0.07896170899948629,
+            0.08493132399962633
+          ],
+          "output_bytes": 40110,
+          "warmup_s": 0.07898410899997543,
+          "median_s": 0.08014904799983924
+        }
+      },
+      "output_sha256": "5c8d4522e7051665d5452d76b817d1226ae82c84a1c4862f480b77e09b06bbec",
+      "source_sha256": "d927adbd4455118787d276c3f8c390a70ae005b78fb2f2eb9c073442005f97c4"
+    },
+    "tuned/bam-only-depth-mates-bgzf-t8.json": {
+      "started_utc": "2026-11-26T16:27:19.838736+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "only-depth",
+      "flags": [
+        "-t",
+        "8",
+        "-m",
+        "-Z",
+        "-T2"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "spike-window.bam",
+      "input_sha256": "764056215f86e5306422a080a6a7ac908c0a2b4e42ece60c44e5ef94d2b2ec42",
+      "input_bytes": 3356997,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            0.5604022859988618,
+            0.5792835669999477,
+            0.5345504230008373
+          ],
+          "extra_flags": [],
+          "output_bytes": 40172,
+          "warmup_s": 0.5590672229991469,
+          "median_s": 0.5604022859988618,
+          "cpu_s": [
+            2.8535370000000007,
+            2.908578000000001,
+            2.754753
+          ],
+          "median_cpu_s": 2.8535370000000007,
+          "peak_rss_kib": [
+            48128,
+            48384,
+            48128
+          ],
+          "median_peak_rss_kib": 48128
+        },
+        "Zig fast": {
+          "sha256": "2db833ae4c96a3926e83fe712a392ade33fa635ebeb9ac23c8f3c8e380c776b8",
+          "wall_s": [
+            0.04798935599865217,
+            0.05206005799846025,
+            0.05217114799961564
+          ],
+          "extra_flags": [],
+          "output_bytes": 40113,
+          "warmup_s": 0.047176048001347226,
+          "median_s": 0.05206005799846025,
+          "cpu_s": [
+            0.048177000000000025,
+            0.04740099999999958,
+            0.04747700000000066
+          ],
+          "median_cpu_s": 0.04747700000000066,
+          "peak_rss_kib": [
+            16040,
+            16040,
+            16008
+          ],
+          "median_peak_rss_kib": 16040
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.10861516000113625,
+            0.12137486899882788,
+            0.10340723699846421
+          ],
+          "extra_flags": [],
+          "output_bytes": 40110,
+          "warmup_s": 0.10799662399949739,
+          "median_s": 0.10861516000113625,
+          "cpu_s": [
+            0.25829399999999975,
+            0.2740399999999993,
+            0.24390000000000112
+          ],
+          "median_cpu_s": 0.25829399999999975,
+          "peak_rss_kib": [
+            71424,
+            71168,
+            71168
+          ],
+          "median_peak_rss_kib": 71168
+        },
+        "Zig safe": {
+          "sha256": "aeb5ad2d9062c9fe917620641398706d2a5d1d09947860c3b60e2bb6ce47b9c7",
+          "wall_s": [
+            0.047307139000622556,
+            0.048250558000290766,
+            0.04597488599938515
+          ],
+          "extra_flags": [],
+          "output_bytes": 40113,
+          "warmup_s": 0.04793739500019001,
+          "median_s": 0.047307139000622556,
+          "cpu_s": [
+            0.047412000000000176,
+            0.0483579999999999,
+            0.04632200000000042
+          ],
+          "median_cpu_s": 0.047412000000000176,
+          "peak_rss_kib": [
+            20768,
+            20768,
+            20716
+          ],
+          "median_peak_rss_kib": 20768
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.07723654199980956,
+            0.07737779399940337,
+            0.07581827799913299
+          ],
+          "extra_flags": [],
+          "output_bytes": 40110,
+          "warmup_s": 0.07660985499933304,
+          "median_s": 0.07723654199980956,
+          "cpu_s": [
+            0.12085199999999974,
+            0.12143599999999999,
+            0.12031699999999868
+          ],
+          "median_cpu_s": 0.12085199999999974,
+          "peak_rss_kib": [
+            75520,
+            75776,
+            75520
+          ],
+          "median_peak_rss_kib": 75520
+        }
+      },
+      "output_sha256": "5c8d4522e7051665d5452d76b817d1226ae82c84a1c4862f480b77e09b06bbec",
+      "source_sha256": "dce88c09e2e9dc512ee4c6a8896513f4b2c25e00639956aa8d2a1321be812852"
+    },
+    "release/bam-only-depth-mates-bgzf-t8.json": {
+      "started_utc": "2026-11-26T16:32:11.765168+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "only-depth",
+      "flags": [
+        "-t",
+        "8",
+        "-m",
+        "-Z",
+        "-T2"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "spike-window.bam",
+      "input_sha256": "764056215f86e5306422a080a6a7ac908c0a2b4e42ece60c44e5ef94d2b2ec42",
+      "input_bytes": 3356997,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            0.5457108440004959,
+            0.5507336030004808,
+            0.5744269500009977
+          ],
+          "extra_flags": [],
+          "output_bytes": 40172,
+          "warmup_s": 0.5445309930000803,
+          "median_s": 0.5507336030004808,
+          "cpu_s": [
+            2.7890550000000003,
+            2.8137349999999994,
+            2.914103
+          ],
+          "median_cpu_s": 2.8137349999999994,
+          "peak_rss_kib": [
+            48128,
+            48384,
+            48384
+          ],
+          "median_peak_rss_kib": 48384
+        },
+        "Zig fast": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "wall_s": [
+            0.04838931300037075,
+            0.05268436599908455,
+            0.052526973999192705
+          ],
+          "extra_flags": [],
+          "output_bytes": 40113,
+          "warmup_s": 0.04749120400083484,
+          "median_s": 0.052526973999192705,
+          "cpu_s": [
+            0.04863800000000029,
+            0.04830900000000027,
+            0.04779100000000058
+          ],
+          "median_cpu_s": 0.04830900000000027,
+          "peak_rss_kib": [
+            16036,
+            16036,
+            16036
+          ],
+          "median_peak_rss_kib": 16036
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.10575935499946354,
+            0.11954889300068317,
+            0.12369996400047967
+          ],
+          "extra_flags": [],
+          "output_bytes": 40110,
+          "warmup_s": 0.10542161100056546,
+          "median_s": 0.11954889300068317,
+          "cpu_s": [
+            0.25222999999999995,
+            0.2726620000000002,
+            0.2775650000000003
+          ],
+          "median_cpu_s": 0.2726620000000002,
+          "peak_rss_kib": [
+            71168,
+            71168,
+            70656
+          ],
+          "median_peak_rss_kib": 71168
+        },
+        "Zig safe": {
+          "sha256": "ca42ff96d1dce415fd73886365983609a882799ba33fab28717abbd6028073fc",
+          "wall_s": [
+            0.04580711700145912,
+            0.04648468400046113,
+            0.04658477500015579
+          ],
+          "extra_flags": [],
+          "output_bytes": 40113,
+          "warmup_s": 0.047151871000096435,
+          "median_s": 0.04648468400046113,
+          "cpu_s": [
+            0.046128999999999865,
+            0.046644999999999714,
+            0.04693899999999973
+          ],
+          "median_cpu_s": 0.046644999999999714,
+          "peak_rss_kib": [
+            20768,
+            20768,
+            20768
+          ],
+          "median_peak_rss_kib": 20768
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.07596472799923504,
+            0.07769362500039279,
+            0.07836624199990183
+          ],
+          "extra_flags": [],
+          "output_bytes": 40110,
+          "warmup_s": 0.0753151010012516,
+          "median_s": 0.07769362500039279,
+          "cpu_s": [
+            0.12199999999999978,
+            0.12375200000000064,
+            0.1224059999999999
+          ],
+          "median_cpu_s": 0.1224059999999999,
+          "peak_rss_kib": [
+            75520,
+            75776,
+            76032
+          ],
+          "median_peak_rss_kib": 75776
+        }
+      },
+      "output_sha256": "5c8d4522e7051665d5452d76b817d1226ae82c84a1c4862f480b77e09b06bbec",
+      "source_sha256": "f39af4592932d155af2cd9b1554ee42fc7d3186aa57c22b0e05b3dd3ba387625"
+    },
+    "1m-queue/bam-base-depth-mates-bgzf-t8.json": {
+      "started_utc": "2026-11-26T15:38:20.462739+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "8",
+        "-m",
+        "-Z",
+        "-T2"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "spike-window.bam",
+      "input_sha256": "764056215f86e5306422a080a6a7ac908c0a2b4e42ece60c44e5ef94d2b2ec42",
+      "input_bytes": 3356997,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            4.355009081999924,
+            4.296467544999359,
+            4.303921319999972
+          ],
+          "output_bytes": 268814,
+          "warmup_s": 4.34758398699978,
+          "median_s": 4.303921319999972
+        },
+        "Zig fast": {
+          "sha256": "407ab1faba6c27059f7cd35ff22cf3470be0755a7f25242ea85f31d4e2245302",
+          "wall_s": [
+            1.038601768999797,
+            1.0092107700002089,
+            1.0340532449999955
+          ],
+          "output_bytes": 271924,
+          "warmup_s": 1.0801859290004359,
+          "median_s": 1.0340532449999955
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.37128983100046753,
+            0.35917450900069525,
+            0.36047791999953915
+          ],
+          "output_bytes": 268752,
+          "warmup_s": 0.36140137599977606,
+          "median_s": 0.36047791999953915
+        },
+        "Zig safe": {
+          "sha256": "c85a86e1e39b4194aba710fe8c8ba4b07f60e61888aea1d46a1e8da4d7e923ca",
+          "wall_s": [
+            1.2571067290000428,
+            1.2114816489993245,
+            1.214996544999849
+          ],
+          "output_bytes": 271930,
+          "warmup_s": 1.2600689010005226,
+          "median_s": 1.214996544999849
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.3557449740001175,
+            0.34786726600032125,
+            0.3444873899998129
+          ],
+          "output_bytes": 268752,
+          "warmup_s": 0.3499254309999742,
+          "median_s": 0.34786726600032125
+        }
+      },
+      "output_sha256": "4549bdaa4ead992545ac4f2234ddeb4558c87a14a0679c288e6bb9325b451c46",
+      "source_sha256": "bb2ecb1e8135839c60d7ea02b047897d362dae1158b0c90e2e78c30a2709db12"
+    },
+    "tuned/bam-base-depth-mates-bgzf-t8.json": {
+      "started_utc": "2026-11-26T16:28:09.359253+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "8",
+        "-m",
+        "-Z",
+        "-T2"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "spike-window.bam",
+      "input_sha256": "764056215f86e5306422a080a6a7ac908c0a2b4e42ece60c44e5ef94d2b2ec42",
+      "input_bytes": 3356997,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            4.368919529999403,
+            4.325747681001303,
+            4.400664044000223
+          ],
+          "extra_flags": [],
+          "output_bytes": 268814,
+          "warmup_s": 4.354047357001036,
+          "median_s": 4.368919529999403,
+          "cpu_s": [
+            4.475794,
+            4.420968,
+            4.505905999999999
+          ],
+          "median_cpu_s": 4.475794,
+          "peak_rss_kib": [
+            1040284,
+            1041128,
+            1040868
+          ],
+          "median_peak_rss_kib": 1040868
+        },
+        "Zig fast": {
+          "sha256": "2db833ae4c96a3926e83fe712a392ade33fa635ebeb9ac23c8f3c8e380c776b8",
+          "wall_s": [
+            0.07204575700052374,
+            0.07406772700051079,
+            0.07199008600036905
+          ],
+          "extra_flags": [],
+          "output_bytes": 269682,
+          "warmup_s": 0.0702015280003252,
+          "median_s": 0.07204575700052374,
+          "cpu_s": [
+            0.08232299999999937,
+            0.08440599999999865,
+            0.08279299999999967
+          ],
+          "median_cpu_s": 0.08279299999999967,
+          "peak_rss_kib": [
+            32352,
+            32352,
+            32608
+          ],
+          "median_peak_rss_kib": 32352
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.3668665240002156,
+            0.3640279029987141,
+            0.3606171859992173
+          ],
+          "extra_flags": [],
+          "output_bytes": 268752,
+          "warmup_s": 0.3582072849985707,
+          "median_s": 0.3640279029987141,
+          "cpu_s": [
+            0.41934500000000063,
+            0.42099000000000086,
+            0.41580700000000226
+          ],
+          "median_cpu_s": 0.41934500000000063,
+          "peak_rss_kib": [
+            65792,
+            65280,
+            65280
+          ],
+          "median_peak_rss_kib": 65280
+        },
+        "Zig safe": {
+          "sha256": "aeb5ad2d9062c9fe917620641398706d2a5d1d09947860c3b60e2bb6ce47b9c7",
+          "wall_s": [
+            0.08157250400108751,
+            0.07928923999861581,
+            0.0807229339989135
+          ],
+          "extra_flags": [],
+          "output_bytes": 269682,
+          "warmup_s": 0.0788343359999999,
+          "median_s": 0.0807229339989135,
+          "cpu_s": [
+            0.09129699999999974,
+            0.08862499999999907,
+            0.09018700000000113
+          ],
+          "median_cpu_s": 0.09018700000000113,
+          "peak_rss_kib": [
+            37892,
+            37752,
+            37752
+          ],
+          "median_peak_rss_kib": 37752
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.35699066300003324,
+            0.3537349389989686,
+            0.350902379001127
+          ],
+          "extra_flags": [],
+          "output_bytes": 268752,
+          "warmup_s": 0.3507628109982761,
+          "median_s": 0.3537349389989686,
+          "cpu_s": [
+            0.3954249999999999,
+            0.38964400000000055,
+            0.3843430000000003
+          ],
+          "median_cpu_s": 0.38964400000000055,
+          "peak_rss_kib": [
+            68864,
+            69376,
+            69120
+          ],
+          "median_peak_rss_kib": 69120
+        }
+      },
+      "output_sha256": "4549bdaa4ead992545ac4f2234ddeb4558c87a14a0679c288e6bb9325b451c46",
+      "source_sha256": "d4bd045282bdb9d5b6dc39689f24e493a9925f34c576fc32e3c12eafa24bf7d2"
+    },
+    "release/bam-base-depth-mates-bgzf-t8.json": {
+      "started_utc": "2026-11-26T16:33:00.429257+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "8",
+        "-m",
+        "-Z",
+        "-T2"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "spike-window.bam",
+      "input_sha256": "764056215f86e5306422a080a6a7ac908c0a2b4e42ece60c44e5ef94d2b2ec42",
+      "input_bytes": 3356997,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            4.2016810000004625,
+            4.244207154999458,
+            4.335874230999252
+          ],
+          "extra_flags": [],
+          "output_bytes": 268814,
+          "warmup_s": 4.3124769019996165,
+          "median_s": 4.244207154999458,
+          "cpu_s": [
+            4.300682999999999,
+            4.334917,
+            4.438590999999999
+          ],
+          "median_cpu_s": 4.334917,
+          "peak_rss_kib": [
+            1040960,
+            1040988,
+            1040700
+          ],
+          "median_peak_rss_kib": 1040960
+        },
+        "Zig fast": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "wall_s": [
+            0.07077343499986455,
+            0.0713009700011753,
+            0.07067461400038155
+          ],
+          "extra_flags": [],
+          "output_bytes": 269682,
+          "warmup_s": 0.0703928109996923,
+          "median_s": 0.07077343499986455,
+          "cpu_s": [
+            0.08154600000000023,
+            0.08212999999999893,
+            0.08073600000000214
+          ],
+          "median_cpu_s": 0.08154600000000023,
+          "peak_rss_kib": [
+            32348,
+            32552,
+            32348
+          ],
+          "median_peak_rss_kib": 32348
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            0.35233365800013416,
+            0.36300275299981877,
+            0.3597791199990752
+          ],
+          "extra_flags": [],
+          "output_bytes": 268752,
+          "warmup_s": 0.3569819450003706,
+          "median_s": 0.3597791199990752,
+          "cpu_s": [
+            0.3995819999999999,
+            0.4219770000000007,
+            0.4133869999999997
+          ],
+          "median_cpu_s": 0.4133869999999997,
+          "peak_rss_kib": [
+            65280,
+            65280,
+            65280
+          ],
+          "median_peak_rss_kib": 65280
+        },
+        "Zig safe": {
+          "sha256": "ca42ff96d1dce415fd73886365983609a882799ba33fab28717abbd6028073fc",
+          "wall_s": [
+            0.07731349999994563,
+            0.07772368400037521,
+            0.07922453900027904
+          ],
+          "extra_flags": [],
+          "output_bytes": 269682,
+          "warmup_s": 0.08162042199910502,
+          "median_s": 0.07772368400037521,
+          "cpu_s": [
+            0.08732099999999943,
+            0.08766100000000088,
+            0.0889700000000011
+          ],
+          "median_cpu_s": 0.08766100000000088,
+          "peak_rss_kib": [
+            37752,
+            37752,
+            37752
+          ],
+          "median_peak_rss_kib": 37752
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            0.3446164420001878,
+            0.35331746699921496,
+            0.3490646640002524
+          ],
+          "extra_flags": [],
+          "output_bytes": 268752,
+          "warmup_s": 0.3488091119997989,
+          "median_s": 0.3490646640002524,
+          "cpu_s": [
+            0.38430200000000025,
+            0.39093699999999987,
+            0.3838099999999991
+          ],
+          "median_cpu_s": 0.38430200000000025,
+          "peak_rss_kib": [
+            69120,
+            69376,
+            69376
+          ],
+          "median_peak_rss_kib": 69376
+        }
+      },
+      "output_sha256": "4549bdaa4ead992545ac4f2234ddeb4558c87a14a0679c288e6bb9325b451c46",
+      "source_sha256": "e6cddbac315a77bb23b5f3fd8bffda0c74a9de6aeb68cd916ce495159c90caeb"
+    },
+    "release/merge-bgzf-1m.json": {
+      "started_utc": "2026-11-26T16:38:35.103331+00:00",
+      "command": "merge-adjacent",
+      "method": "One warmup per binary/backend, rotating order each round, serial wall time through close, no fsync, SHA-256 outside timing.",
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "input": "chr20-first-1m.tsv",
+      "input_bytes": 24350837,
+      "input_sha256": "c0f36358c7a833fc3524cb8f8f12377524df401d3b9370bbfc16098bd3ce5382",
+      "options": [
+        "-Z",
+        "-T",
+        "4",
+        "-L",
+        "2"
+      ],
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "rounds": 3,
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "flags": [],
+          "wall_s": [
+            0.211535778,
+            0.208929282,
+            0.210880361
+          ],
+          "output_bytes": 5556353,
+          "warmup_s": 0.207239206,
+          "cpu_s": [
+            0.42265399999999964,
+            0.4164860000000006,
+            0.41568500000000086
+          ],
+          "peak_rss_kib": [
+            6484,
+            6364,
+            6036
+          ],
+          "median_s": 0.210880361,
+          "median_cpu_s": 0.4164860000000006,
+          "median_peak_rss_kib": 6364
+        },
+        "Zig fast uring": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "flags": [
+            "--io=uring"
+          ],
+          "wall_s": [
+            0.164997879,
+            0.166991289,
+            0.166796507
+          ],
+          "output_bytes": 5556420,
+          "warmup_s": 0.174795686,
+          "cpu_s": [
+            0.297638,
+            0.30076099999999983,
+            0.29555599999999965
+          ],
+          "peak_rss_kib": [
+            7168,
+            7168,
+            7168
+          ],
+          "median_s": 0.166796507,
+          "median_cpu_s": 0.297638,
+          "median_peak_rss_kib": 7168
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "flags": [],
+          "wall_s": [
+            0.190727613,
+            0.193194717,
+            0.192759072
+          ],
+          "output_bytes": 5556322,
+          "warmup_s": 0.190310139,
+          "cpu_s": [
+            0.375861,
+            0.37877599999999984,
+            0.37432000000000065
+          ],
+          "peak_rss_kib": [
+            5120,
+            5120,
+            5376
+          ],
+          "median_s": 0.192759072,
+          "median_cpu_s": 0.375861,
+          "median_peak_rss_kib": 5120
+        },
+        "Zig safe uring": {
+          "sha256": "ca42ff96d1dce415fd73886365983609a882799ba33fab28717abbd6028073fc",
+          "flags": [
+            "--io=uring"
+          ],
+          "wall_s": [
+            0.166879877,
+            0.16609746,
+            0.165290551
+          ],
+          "output_bytes": 5556420,
+          "warmup_s": 0.166227131,
+          "cpu_s": [
+            0.29670899999999983,
+            0.29475000000000007,
+            0.29913999999999924
+          ],
+          "peak_rss_kib": [
+            7680,
+            7680,
+            7680
+          ],
+          "median_s": 0.16609746,
+          "median_cpu_s": 0.29670899999999983,
+          "median_peak_rss_kib": 7680
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "flags": [],
+          "wall_s": [
+            0.69604655,
+            0.678207774,
+            0.676588538
+          ],
+          "output_bytes": 5556322,
+          "warmup_s": 0.671175215,
+          "cpu_s": [
+            0.896673,
+            0.8771629999999997,
+            0.8777930000000008
+          ],
+          "peak_rss_kib": [
+            13568,
+            13568,
+            13568
+          ],
+          "median_s": 0.678207774,
+          "median_cpu_s": 0.8777930000000008,
+          "median_peak_rss_kib": 13568
+        },
+        "Zig fast threaded": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "flags": [
+            "--io=threaded"
+          ],
+          "wall_s": [
+            0.169048628,
+            0.167979778,
+            0.169337502
+          ],
+          "output_bytes": 5556420,
+          "warmup_s": 0.167992498,
+          "cpu_s": [
+            0.3028810000000003,
+            0.3026330000000004,
+            0.30355999999999894
+          ],
+          "peak_rss_kib": [
+            6656,
+            6656,
+            6656
+          ],
+          "median_s": 0.169048628,
+          "median_cpu_s": 0.3028810000000003,
+          "median_peak_rss_kib": 6656
+        },
+        "Zig fast buffered": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "flags": [
+            "--io=buffered"
+          ],
+          "wall_s": [
+            0.168229351,
+            0.17121747,
+            0.170044268
+          ],
+          "output_bytes": 5556420,
+          "warmup_s": 0.168795137,
+          "cpu_s": [
+            0.29803400000000013,
+            0.2983759999999998,
+            0.3011910000000003
+          ],
+          "peak_rss_kib": [
+            5888,
+            5888,
+            5888
+          ],
+          "median_s": 0.170044268,
+          "median_cpu_s": 0.2983759999999998,
+          "median_peak_rss_kib": 5888
+        }
+      },
+      "order": [
+        [
+          "Rust",
+          "Zig fast uring",
+          "Goose",
+          "Zig safe uring",
+          "Mojo",
+          "Zig fast threaded",
+          "Zig fast buffered"
+        ],
+        [
+          "Zig fast uring",
+          "Goose",
+          "Zig safe uring",
+          "Mojo",
+          "Zig fast threaded",
+          "Zig fast buffered",
+          "Rust"
+        ],
+        [
+          "Goose",
+          "Zig safe uring",
+          "Mojo",
+          "Zig fast threaded",
+          "Zig fast buffered",
+          "Rust",
+          "Zig fast uring"
+        ],
+        [
+          "Zig safe uring",
+          "Mojo",
+          "Zig fast threaded",
+          "Zig fast buffered",
+          "Rust",
+          "Zig fast uring",
+          "Goose"
+        ]
+      ],
+      "output_sha256": "5329ea55bd9603f25a528011beb6799fdf7b1be45cbf527ae66ddb85ea46b090",
+      "source_sha256": "c234cabe7141a784feab134c246f9816b97eabbef01a0d3158896d4b595e08a7"
+    },
+    "release/merge-chr20.json": {
+      "started_utc": "2026-11-26T16:36:14.098750+00:00",
+      "command": "merge-adjacent",
+      "method": "One warmup per binary/backend, rotating order each round, serial wall time through close, no fsync, SHA-256 outside timing.",
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "input": "paper-chr20-depth.tsv",
+      "input_bytes": 551523443,
+      "input_sha256": "825dd615bcba2d4e841e46e775a7b4a9ab75d146ddfb15f8b10a1956e5d20012",
+      "options": [],
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "rounds": 3,
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "flags": [],
+          "wall_s": [
+            4.524182696,
+            4.520278727,
+            4.534775254
+          ],
+          "output_bytes": 551442433,
+          "warmup_s": 4.655053359,
+          "cpu_s": [
+            4.515502999999995,
+            4.512525,
+            4.527038999999995
+          ],
+          "peak_rss_kib": [
+            4096,
+            4096,
+            4096
+          ],
+          "median_s": 4.524182696,
+          "median_cpu_s": 4.515502999999995,
+          "median_peak_rss_kib": 4096
+        },
+        "Zig fast uring": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "flags": [
+            "--io=uring"
+          ],
+          "wall_s": [
+            1.923967994,
+            1.945206266,
+            1.957687518
+          ],
+          "output_bytes": 551442433,
+          "warmup_s": 2.017729045,
+          "cpu_s": [
+            2.5868249999999975,
+            2.6272209999999916,
+            2.641803000000003
+          ],
+          "peak_rss_kib": [
+            4608,
+            4864,
+            4864
+          ],
+          "median_s": 1.945206266,
+          "median_cpu_s": 2.6272209999999916,
+          "median_peak_rss_kib": 4864
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "flags": [],
+          "wall_s": [
+            4.182513534,
+            4.115043177,
+            4.164942927
+          ],
+          "output_bytes": 551442433,
+          "warmup_s": 4.18731855,
+          "cpu_s": [
+            4.182073999999998,
+            4.107346000000003,
+            4.164434
+          ],
+          "peak_rss_kib": [
+            2560,
+            2560,
+            2560
+          ],
+          "median_s": 4.164942927,
+          "median_cpu_s": 4.164434,
+          "median_peak_rss_kib": 2560
+        },
+        "Zig safe uring": {
+          "sha256": "ca42ff96d1dce415fd73886365983609a882799ba33fab28717abbd6028073fc",
+          "flags": [
+            "--io=uring"
+          ],
+          "wall_s": [
+            1.979406058,
+            1.971951911,
+            1.949122164
+          ],
+          "output_bytes": 551442433,
+          "warmup_s": 2.014096916,
+          "cpu_s": [
+            2.6517690000000025,
+            2.6489699999999967,
+            2.627329000000005
+          ],
+          "peak_rss_kib": [
+            4864,
+            4864,
+            4864
+          ],
+          "median_s": 1.971951911,
+          "median_cpu_s": 2.6489699999999967,
+          "median_peak_rss_kib": 4864
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "flags": [],
+          "wall_s": [
+            14.968522708,
+            14.969989409,
+            14.928387368
+          ],
+          "output_bytes": 551442433,
+          "warmup_s": 15.083006952,
+          "cpu_s": [
+            14.946855,
+            14.94874000000001,
+            14.911384000000004
+          ],
+          "peak_rss_kib": [
+            11776,
+            11776,
+            11784
+          ],
+          "median_s": 14.968522708,
+          "median_cpu_s": 14.946855,
+          "median_peak_rss_kib": 11776
+        },
+        "Zig fast threaded": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "flags": [
+            "--io=threaded"
+          ],
+          "wall_s": [
+            2.240505222,
+            2.225078985,
+            2.19659736
+          ],
+          "output_bytes": 551442433,
+          "warmup_s": 2.261209903,
+          "cpu_s": [
+            2.430411000000003,
+            2.4294779999999996,
+            2.404457999999991
+          ],
+          "peak_rss_kib": [
+            4352,
+            4352,
+            4352
+          ],
+          "median_s": 2.225078985,
+          "median_cpu_s": 2.4294779999999996,
+          "median_peak_rss_kib": 4352
+        },
+        "Zig fast buffered": {
+          "sha256": "086a28ff787362a70a1f2a53e845e3d6adeb44eca7d7a649666f9f8938b3825e",
+          "flags": [
+            "--io=buffered"
+          ],
+          "wall_s": [
+            2.270859821,
+            2.274609854,
+            2.259991955
+          ],
+          "output_bytes": 551442433,
+          "warmup_s": 2.294086327,
+          "cpu_s": [
+            2.236505,
+            2.2279029999999995,
+            2.2283980000000074
+          ],
+          "peak_rss_kib": [
+            3328,
+            3328,
+            3584
+          ],
+          "median_s": 2.270859821,
+          "median_cpu_s": 2.2283980000000074,
+          "median_peak_rss_kib": 3328
+        }
+      },
+      "order": [
+        [
+          "Rust",
+          "Zig fast uring",
+          "Goose",
+          "Zig safe uring",
+          "Mojo",
+          "Zig fast threaded",
+          "Zig fast buffered"
+        ],
+        [
+          "Zig fast uring",
+          "Goose",
+          "Zig safe uring",
+          "Mojo",
+          "Zig fast threaded",
+          "Zig fast buffered",
+          "Rust"
+        ],
+        [
+          "Goose",
+          "Zig safe uring",
+          "Mojo",
+          "Zig fast threaded",
+          "Zig fast buffered",
+          "Rust",
+          "Zig fast uring"
+        ],
+        [
+          "Zig safe uring",
+          "Mojo",
+          "Zig fast threaded",
+          "Zig fast buffered",
+          "Rust",
+          "Zig fast uring",
+          "Goose"
+        ]
+      ],
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c",
+      "source_sha256": "f7601002279bc8f7283d4ea375adb1a0a478cf7f8fd05e3532d3c3cd0146645c"
+    },
+    "bam-base-depth-t8.json": {
+      "started_utc": "2026-11-26T15:39:31.490544+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "8"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "input_bytes": 109209558,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            5.175025377000566,
+            5.1528571810004,
+            5.049736711999685
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 5.142619107000428,
+          "median_s": 5.1528571810004
+        },
+        "Zig fast": {
+          "sha256": "0f9e8d1d82138a87d625e64aca526addc43ec3d3594f1963aaa52dcb1d38f3cc",
+          "wall_s": [
+            2.2623578789998646,
+            2.348308368999824,
+            2.2508740310004214
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 2.2945974290005324,
+          "median_s": 2.2623578789998646
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            1.3354428929997084,
+            1.3437076840000373,
+            1.3091605670006174
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 1.299436594999861,
+          "median_s": 1.3354428929997084
+        },
+        "Zig safe": {
+          "sha256": "0392c803f71f8c3bd6d1faa736b953cd51f515ee3b4ec927667e258f5483f8c7",
+          "wall_s": [
+            3.1761817349997727,
+            3.1524845489993822,
+            3.209252712000307
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 3.167030098000396,
+          "median_s": 3.1761817349997727
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            1.0135704419999456,
+            0.9984036679998098,
+            1.0146857899999304
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 1.0350845519997165,
+          "median_s": 1.0135704419999456
+        },
+        "Zig fast control": {
+          "sha256": "407ab1faba6c27059f7cd35ff22cf3470be0755a7f25242ea85f31d4e2245302",
+          "wall_s": [
+            5.569060726999851,
+            5.596116968999922,
+            5.499125774999811
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 5.5566103049995945,
+          "median_s": 5.569060726999851
+        }
+      },
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f",
+      "source_sha256": "0ed774c430a22a7a9e27a0a30c4c3ffb7cf15aaf0d10346236e909d2fd25a557"
+    },
+    "bam-base-depth-io-rss-t8.json": {
+      "started_utc": "2026-11-26T15:46:07.302941+00:00",
+      "method": "One warmup per implementation, rotate order each timed round, wall time through close, no fsync. Output hashes verified outside timing.",
+      "command": "base-depth",
+      "flags": [
+        "-t",
+        "8"
+      ],
+      "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+      "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "rounds": 3,
+      "input": "paper-chr20-10mb.bam",
+      "input_sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c",
+      "input_bytes": 109209558,
+      "auxiliary_inputs": {},
+      "programs": {
+        "Rust": {
+          "sha256": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+          "wall_s": [
+            5.071118645999377,
+            5.030332981000356,
+            5.0750983650004855
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 5.0534892149999,
+          "median_s": 5.071118645999377,
+          "peak_rss_kib": [
+            2236756,
+            2221744,
+            2243688
+          ],
+          "median_peak_rss_kib": 2236756
+        },
+        "Zig fast": {
+          "sha256": "0f9e8d1d82138a87d625e64aca526addc43ec3d3594f1963aaa52dcb1d38f3cc",
+          "wall_s": [
+            2.380720678000216,
+            2.2472418819997984,
+            2.2284652219996133
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 2.1817670250002266,
+          "median_s": 2.2472418819997984,
+          "peak_rss_kib": [
+            300280,
+            300028,
+            298824
+          ],
+          "median_peak_rss_kib": 300028
+        },
+        "Goose": {
+          "sha256": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259",
+          "wall_s": [
+            1.2652932080000028,
+            1.2985183259997939,
+            1.3105532859999585
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 1.251509826000074,
+          "median_s": 1.2985183259997939,
+          "peak_rss_kib": [
+            932608,
+            929280,
+            930816
+          ],
+          "median_peak_rss_kib": 930816
+        },
+        "Zig safe": {
+          "sha256": "0392c803f71f8c3bd6d1faa736b953cd51f515ee3b4ec927667e258f5483f8c7",
+          "wall_s": [
+            3.1683055220000824,
+            3.122983713999929,
+            3.0495313660003376
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 3.136058991999562,
+          "median_s": 3.122983713999929,
+          "peak_rss_kib": [
+            300544,
+            300544,
+            299508
+          ],
+          "median_peak_rss_kib": 300544
+        },
+        "Mojo": {
+          "sha256": "4de78cd2d5e840fb1939dd157efc3ce73f1dc6ba756057542b63dc1494660ef3",
+          "wall_s": [
+            1.0154821950000041,
+            1.0025738490003278,
+            0.9741136160000679
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 0.9922294519992647,
+          "median_s": 1.0025738490003278,
+          "peak_rss_kib": [
+            983000,
+            981056,
+            984060
+          ],
+          "median_peak_rss_kib": 983000
+        },
+        "Zig fast control": {
+          "sha256": "407ab1faba6c27059f7cd35ff22cf3470be0755a7f25242ea85f31d4e2245302",
+          "wall_s": [
+            5.555302496999502,
+            5.467489482000019,
+            5.539509799999905
+          ],
+          "extra_flags": [],
+          "output_bytes": 569956346,
+          "warmup_s": 5.581448033000015,
+          "median_s": 5.539509799999905,
+          "peak_rss_kib": [
+            26744,
+            26788,
+            26880
+          ],
+          "median_peak_rss_kib": 26788
+        },
+        "Zig fast buffered": {
+          "sha256": "0f9e8d1d82138a87d625e64aca526addc43ec3d3594f1963aaa52dcb1d38f3cc",
+          "wall_s": [
+            2.2223933469995245,
+            2.191948689000128,
+            2.188193871999829
+          ],
+          "extra_flags": [
+            "--io=buffered"
+          ],
+          "output_bytes": 569956346,
+          "warmup_s": 2.1645869360008874,
+          "median_s": 2.191948689000128,
+          "peak_rss_kib": [
+            298800,
+            299776,
+            299776
+          ],
+          "median_peak_rss_kib": 299776
+        }
+      },
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f",
+      "source_sha256": "ff140198bf56b854fcb730bd76384e24801c99bc279722bc5a5b2b2ca2e4bedb"
+    }
+  }
+}

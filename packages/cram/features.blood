@@ -1,0 +1,235 @@
+namespace cram
+
+// Track query progress even when omitting sequence. Reference progress
+// includes skips and deletions and excludes insertions and clipping.
+@derive(Copy)
+priv struct Reconstruction {
+    priv query: u64 = 0
+    priv span_only: bool
+    priv origin: i64
+    priv consumed: u64 = 0
+    priv generate: bool
+    priv no_reference: bool
+    priv distance: i64 = 0
+    priv edits: u64 = 0
+}
+
+priv fn op(mut x: Scratch, n: u64, kind: u32) fails { Error } {
+    if n == 0 { return }
+    if n > 268435455 { fail Error.Invalid }
+    let count = x.cigar.len()
+    if count > 0 && (x.cigar[count - 1] & 15) == kind {
+        let length = (x.cigar[count - 1] >> 4).to_u64() + n
+        if length > 268435455 { fail Error.Invalid }
+        x.cigar[count - 1] = (length.to_u32() << 4) | kind
+    } else {
+        if count >= MAX_RECORD / 4 { fail Error.Limit }
+        x.cigar.push((n.to_u32() << 4) | kind)
+    }
+}
+
+priv fn flush_distance(r: Reconstruction, mut x: Scratch) {
+    if r.distance >= 0 { x.md.push_u64(r.distance.to_u64()) }
+}
+
+priv fn mismatch(mut r: Reconstruction, mut x: Scratch, base: u8) {
+    flush_distance(r, mut x)
+    x.md.push(base)
+    r.distance = 0
+    r.edits += 1
+}
+
+@inline
+priv fn ref_at(reference: [u8], position: i64) -> u8 {
+    if position < 0 || position.to_u64() >= reference.len() { 'N' } else { reference[position.to_u64()] }
+}
+
+priv fn matches(mut r: Reconstruction, mut x: Scratch, reference: [u8], stop: u64) fails { Error } {
+    if stop <= r.query { return }
+    let n = stop - r.query
+    r.query = stop
+    if r.span_only {
+        op(mut x, n, 0)?
+        r.consumed += n
+        return
+    }
+    let start = r.origin + r.consumed.to_i64()
+    if start >= 0 && start.to_u64() + n <= reference.len() {
+        let data = reference[start.to_u64()..start.to_u64() + n]
+        x.bases.push_bytes(data)
+        if r.generate {
+            let at: u64 = 0
+            while at < n {
+                let hit = bstr.find_byte(data[at..], 'N')
+                if hit < 0 { r.distance += (n - at).to_i64(); break }
+                r.distance += hit
+                mismatch(mut r, mut x, 'N')
+                at += hit.to_u64() + 1
+            }
+        }
+    } else if r.no_reference {
+        x.bases.resize_u8(stop, '=')
+    } else {
+        for i in 0..n { x.bases.push(ref_at(reference, start + i.to_i64())) }
+        if r.generate && r.distance >= 0 { r.distance += n.to_i64() }
+    }
+    op(mut x, n, 0)?
+    r.consumed += n
+}
+
+priv fn set_quality(mut q: Vec<u8>, at: u64, src: [u8]) {
+    if q.len() == 0 || at >= q.len() { return }
+    if q[0] == 255 {
+        let values = q.slice_mut(0, q.len())
+        std.slice.fill(mut values, 30)
+    }
+    q.copy_from_slice(at, src, 0, std.num.min(q.len() - at, src.len()))
+}
+
+priv fn gap(m: Map, mut b: Blocks, mut x: Scratch, mut r: Reconstruction, code: u8, reference: [u8])
+    fails { Error } {
+    let series = match code { 'D' => DL, 'N' => RS, 'H' => HC, _ => PD }
+    let count = value(m, mut b, series)?
+    if count < 0 { fail Error.Invalid }
+    let n = count.to_u64()
+    let kind: u32 = match code { 'D' => 2, 'N' => 3, 'H' => 5, _ => 6 }
+    op(mut x, n, kind)?
+    if code == 'D' && r.generate {
+        let at = r.origin + r.consumed.to_i64()
+        flush_distance(r, mut x)
+        if at >= 0 && at.to_u64() <= reference.len() {
+            let take = std.num.min(n, reference.len() - at.to_u64())
+            if take + x.md.len() >= MAX_RECORD { fail Error.Limit }
+            x.md.push('^')
+            x.md.push_bytes(reference[at.to_u64()..at.to_u64() + take])
+            r.edits += take
+            r.distance = 0
+            if take < n { x.md.push('0'); r.distance = -1 }
+        } else { r.distance = -1 }
+    }
+    if code == 'N' || code == 'D' { r.consumed += n }
+}
+
+priv fn features(m: Map, mut b: Blocks, p: Pending, mut x: Scratch, mut r: Reconstruction, reference: [u8])
+    fails { Error } {
+    let count = value(m, mut b, FN)?
+    if count < 0 || count.to_u64() > MAX_RECORD { fail Error.Invalid }
+    let anchor: u64 = 0
+    for i in 0..count.to_u64() {
+        let code = value(m, mut b, FC)?.to_u8()
+        let delta = value(m, mut b, FP)?
+        if delta < 0 { fail Error.Invalid }
+        anchor += delta.to_u64()
+        let target = if anchor == 0 { 0u64 } else { anchor - 1 }
+        matches(mut r, mut x, reference, std.num.min(target, p.length))?
+        let at = r.origin + r.consumed.to_i64()
+        let have = at >= 0 && at.to_u64() < reference.len()
+        match code {
+            'X' => {
+                let which = value(m, mut b, BS)?.to_u64() & 3
+                if !r.span_only {
+                    let base = ref_at(reference, at)
+                    let row: u64 = match base { 'A' => 0, 'C' => 1, 'G' => 2, 'T' => 3, _ => 4 }
+                    x.bases.push(m.substitutions[row * 4 + which])
+                    if r.generate {
+                        if have { mismatch(mut r, mut x, base) }
+                        else { flush_distance(r, mut x); r.distance = -1 }
+                    }
+                }
+                r.query += 1
+                op(mut x, 1, 0)?
+                r.consumed += 1
+            }
+            'I' | 'S' | 'b' => {
+                let key = match code { 'I' => IN, 'S' => SC, _ => BB }
+                let before = x.bases.len()
+                array(m, m.series[key], mut b, mut x.bases)?
+                let n = x.bases.len() - before
+                r.query += n
+                if r.generate && code == 'I' { r.edits += n }
+                if code == 'b' {
+                    if r.generate {
+                        for j in 0..n {
+                            let pos = at + j.to_i64()
+                            if pos < 0 || pos.to_u64() >= reference.len() { r.distance = -1; break }
+                            mismatch(mut r, mut x, reference[pos.to_u64()])
+                        }
+                    }
+                    r.consumed += n
+                }
+                op(mut x, n, if code == 'I' { 1 } else if code == 'S' { 4 } else { 0 })?
+            }
+            'i' | 'B' => {
+                let base = value(m, mut b, BA)?.to_u8()
+                if !r.span_only { x.bases.push(base) }
+                r.query += 1
+                if code == 'B' {
+                    let single = [value(m, mut b, QS)?.to_u8()]
+                    set_quality(mut x.quality, target, single)
+                    if r.generate {
+                        if have { mismatch(mut r, mut x, reference[at.to_u64()]) }
+                        else { flush_distance(r, mut x); r.distance = -1 }
+                    }
+                    r.consumed += 1
+                } else if r.generate { r.edits += 1 }
+                op(mut x, 1, if code == 'i' { 1 } else { 0 })?
+            }
+            'D' | 'N' | 'H' | 'P' => gap(m, mut b, mut x, mut r, code, reference)?
+            'q' | 'Q' => {
+                x.payload.clear()
+                if code == 'q' { array(m, m.series[QQ], mut b, mut x.payload)? }
+                else { x.payload.push(value(m, mut b, QS)?.to_u8()) }
+                set_quality(mut x.quality, target, x.payload)
+            }
+            _ => fail Error.Invalid
+        }
+        if r.query > p.length || x.md.len() > MAX_RECORD || r.consumed > 4294967295 { fail Error.Invalid }
+    }
+    matches(mut r, mut x, reference, p.length)?
+}
+
+priv fn finish_record(m: Map, mut b: Blocks, p: Pending, mut x: Scratch, reference: [u8],
+    start: u64, absent: bool, groups: Vec<Vec<u8>>) -> (u64, u8) fails { Error } {
+    let all_quality = (p.flags & 1) != 0
+    let span_only = spans(m.fields)
+    if !all_quality && !span_only && m.fields != .Sequence { x.quality.resize_u8(p.length, 255) }
+    let span: u64 = 0
+    let mapq: u8 = 0
+    if (p.row.flags & 4) == 0 {
+        let generate = m.fields == .All && !absent && reference.len() > 0 && (p.flags & 8) == 0 && (!p.has_md || !p.has_nm)
+        let r = Reconstruction { origin: p.row.pos.to_i64() - start.to_i64(), no_reference: absent, generate, span_only }
+        features(m, mut b, p, mut x, mut r, reference)?
+        span = r.consumed
+        if generate && !p.has_md {
+            flush_distance(r, mut x)
+            x.aux.push_bytes(b"MDZ")
+            x.aux.push_bytes(x.md)
+            x.aux.push(0)
+        }
+        if generate && !p.has_nm {
+            let n = r.edits
+            if n > 4294967295 { fail Error.Invalid }
+            x.aux.push_bytes(b"NM")
+            if n <= 255 { x.aux.push('C'); x.aux.push(n.to_u8()) }
+            else if n <= 65535 { x.aux.push('S'); x.aux.push_u16_le(n.to_u16()) }
+            else { x.aux.push('I'); x.aux.push_u32_le(n.to_u32()) }
+        }
+        mapq = value(m, mut b, MQ)?.to_u8()
+    } else if !span_only || m.series[BA] != 0 {
+        bytes(m, m.series[BA], mut b, p.length, mut x.bases)?
+    }
+    if all_quality && (m.series[QS] != 0 || (!span_only && m.fields != .Sequence)) {
+        bytes(m, m.series[QS], mut b, p.length, mut x.quality)?
+    }
+    if p.group != -1 {
+        if p.group < 0 || p.group.to_u64() >= groups.len() { fail Error.Invalid }
+        if m.fields != .All { return (span, mapq) }
+        let group = groups[p.group.to_u64()].view_of()
+        if p.group.to_u64() + 1 != groups.len() || !bstr.equal(group, "UNKNOWN") {
+            x.aux.push_bytes(b"RGZ")
+            x.aux.push_bytes(group)
+            x.aux.push(0)
+        }
+    }
+    (span, mapq)
+}

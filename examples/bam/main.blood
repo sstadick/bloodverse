@@ -1,0 +1,88 @@
+namespace bam_example
+
+// Write a compact TSV summary for each record. Keep positions zero-based.
+priv fn emit(x: seqair.Record, mut text: std.bytes.Bytes, mut out: io.Writer)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    text.clear()
+    text.push_bytes(x.name())
+    text.push_byte('\t')
+    text.push_i64(x.tid.to_i64())
+    text.push_byte('\t')
+    text.push_i64(x.pos.to_i64())
+    text.push_byte('\t')
+    text.push_u64(x.end.to_u64())
+    text.push_byte('\t')
+    text.push_u64(x.flags.to_u64())
+    text.push_byte('\t')
+    text.push_u64(x.mapq.to_u64())
+    text.push_byte('\t')
+    for j in 0..x.cigar_len.to_u64() {
+        let op = x.cigar(j)
+        text.push_u64((op >> 4).to_u64())
+        text.push_byte(b"MIDNSHP=X"[(op & 15).to_u64()])
+    }
+    text.push_byte('\t')
+    for i in 0..x.seq_len.to_u64() { text.push_byte(x.base(i)) }
+    text.push_byte('\t')
+    let sum: u64 = 0
+    for q in x.qualities() { sum += q.to_u64() }
+    text.push_u64(sum)
+    out.write_line(text)?
+}
+
+priv fn coordinate(s: str) -> u32 fails { seqair.Error } {
+    let n = bstr.parse_u64(s) catch { _ => fail seqair.Error.InvalidRegion }
+    if n > 4294967295 { fail seqair.Error.InvalidRegion }
+    n.to_u32()
+}
+
+priv fn run(args: Vec<str>, mut out: io.Writer) needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, seqair.Error, bgzf.Error } {
+    let reader = seqair.Reader.open(args[0])?
+    defer reader.close_quiet()
+    let text = std.bytes.Bytes.new()
+    if args.len() == 1 {
+        while reader.next()? is .Some(rec) { emit(rec, mut text, mut out)? }
+        return
+    }
+    let index = seqair.Index.open_for(args[0])?
+    let cursor = seqair.Cursor.new()
+    let i: u64 = 1
+    while i < args.len() {
+        let .Some(id) = reader.header().reference_id(args[i]) else { fail seqair.Error.InvalidRegion }
+        reader.fetch(index, mut cursor, id, coordinate(args[i + 1])?, coordinate(args[i + 2])?)?
+        while reader.next_in(mut cursor)? is .Some(rec) { emit(rec, mut text, mut out)? }
+        i += 3
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() == 2 && (args[0] == "--bai" || args[0] == "--csi") {
+            return write_index(args[1], args[0] == "--csi")
+        }
+        if args.len() == 0 || (args.len() - 1) % 3 != 0 {
+            std.sys.Stdio.eprintln("Usage: bam READS.bam [REF BEGIN END]... or bam --bai|--csi READS.bam")
+            return 1
+        }
+        let out = io.Writer.stdout()
+        let error = try { run(args, mut out)?; "" } catch {
+            std.sys.IoError { kind, path } => "$path: $kind"
+            seqair.Error.Header => "invalid BAM header"
+            seqair.Error.Index => "invalid or mismatched BAM index"
+            seqair.Error.MissingIndex => "missing BAI or CSI index"
+            seqair.Error.InvalidRegion => "invalid reference name or range"
+            seqair.Error.Unsorted => "unsorted records"
+            seqair.Error.Truncated => "truncated BAM"
+            seqair.Error.Record => "invalid BAM record"
+            seqair.Error.Cigar => "invalid CIGAR"
+            seqair.Error.Auxiliary => "invalid BAM tag"
+            bgzf.Error.Header | bgzf.Error.Size | bgzf.Error.Truncated | bgzf.Error.Corrupt |
+                bgzf.Error.Checksum | bgzf.Error.InvalidOffset => "invalid BGZF block or virtual offset"
+        }
+        if !error.is_empty() { out.abort(); std.sys.Stdio.eprintln(error); return 1 }
+        out.close() ?? return 1
+        0
+    }
+}

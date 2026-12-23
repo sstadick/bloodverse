@@ -1,0 +1,1098 @@
+{
+  "programs": {
+    "Blood": {
+      "bytes": 395608,
+      "sha256": "4660f61c8724d61814c757f06ac3731fa8856e75b34ba7cee48618bb4f091164"
+    },
+    "Clean": {
+      "bytes": 403800,
+      "sha256": "8173a5c28a7fe10686ed44b54b4cbbb526e137f6ab294f67146ce99f61a55644"
+    },
+    "Bstr": {
+      "bytes": 407896,
+      "sha256": "7272f0e4b1b8e88112b06fe13cface3527b9fe2c53d18e75aaf0c46b055c4021"
+    },
+    "NoHint": {
+      "bytes": 403800,
+      "sha256": "8699e40f8074c43834ef96b816178fdc724590bb83ab5a99870f7efb3ba122ad"
+    },
+    "Auto": {
+      "bytes": 395608,
+      "sha256": "081d00de65de253b9b5aeca61a776fa1645806e640743f4822c8bad85432643a"
+    },
+    "libdeflate": {
+      "bytes": 16824,
+      "sha256": "57cd75b56226959a33a749053c3693ecea5f7836af32833cd788a17c30a9cf6e"
+    }
+  },
+  "blocks_controls": [
+    "libdeflate"
+  ],
+  "input": {
+    "bytes": 852385270,
+    "sha256": "a3527928f449355c693275c95fdf2712efaa6279ed57e461652b758d78ff6804"
+  },
+  "index": {
+    "type": ".bai",
+    "bytes": 221000,
+    "sha256": "c8a4d507c2ff1ed291921d12605dc71724373501794affee1bd7b3c8e44a2bda"
+  },
+  "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+  "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+  "driver_sha256": "82b5ff01c32b17a248e118b13cf488e203a3fba7b973fabd2e45c38df0b885b8",
+  "start_utc": "2026-12-23T09:07:24.573320+00:00",
+  "pysam": "0.24.1",
+  "affinity": [
+    7
+  ],
+  "expected": {
+    "blocks": 6626630233,
+    "records": 2333712031,
+    "indexed": 2333712031,
+    "runs": 2333712031,
+    "pileup": 2333712031
+  },
+  "rounds": 5,
+  "runs": [
+    {
+      "round": 1,
+      "stage": "blocks",
+      "program": "Blood",
+      "wall_ns": 3165148856,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 1,
+      "stage": "blocks",
+      "program": "Clean",
+      "wall_ns": 3167346999,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 1,
+      "stage": "blocks",
+      "program": "Bstr",
+      "wall_ns": 3181742128,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 1,
+      "stage": "blocks",
+      "program": "NoHint",
+      "wall_ns": 3251677130,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 1,
+      "stage": "blocks",
+      "program": "Auto",
+      "wall_ns": 3167782079,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 1,
+      "stage": "blocks",
+      "program": "libdeflate",
+      "wall_ns": 3563610569,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 1,
+      "stage": "records",
+      "program": "Clean",
+      "wall_ns": 3686914487,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "records",
+      "program": "Bstr",
+      "wall_ns": 3697302336,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "records",
+      "program": "NoHint",
+      "wall_ns": 3767162138,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "records",
+      "program": "Auto",
+      "wall_ns": 3809121414,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "records",
+      "program": "Blood",
+      "wall_ns": 3683123033,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "indexed",
+      "program": "Bstr",
+      "wall_ns": 4034518228,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "indexed",
+      "program": "NoHint",
+      "wall_ns": 4125802877,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "indexed",
+      "program": "Auto",
+      "wall_ns": 3981760507,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "indexed",
+      "program": "Blood",
+      "wall_ns": 3908567164,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "indexed",
+      "program": "Clean",
+      "wall_ns": 4052376548,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "runs",
+      "program": "NoHint",
+      "wall_ns": 4276831877,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "runs",
+      "program": "Auto",
+      "wall_ns": 4123301243,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "runs",
+      "program": "Blood",
+      "wall_ns": 4087608672,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "runs",
+      "program": "Clean",
+      "wall_ns": 4209008959,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "runs",
+      "program": "Bstr",
+      "wall_ns": 4199437613,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "pileup",
+      "program": "Auto",
+      "wall_ns": 6635472696,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "pileup",
+      "program": "Blood",
+      "wall_ns": 6676077846,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "pileup",
+      "program": "Clean",
+      "wall_ns": 6728017102,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "pileup",
+      "program": "Bstr",
+      "wall_ns": 6700374725,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 1,
+      "stage": "pileup",
+      "program": "NoHint",
+      "wall_ns": 6787642735,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "records",
+      "program": "Bstr",
+      "wall_ns": 3707198946,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "records",
+      "program": "NoHint",
+      "wall_ns": 3763186601,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "records",
+      "program": "Auto",
+      "wall_ns": 3800260324,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "records",
+      "program": "Blood",
+      "wall_ns": 3701548109,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "records",
+      "program": "Clean",
+      "wall_ns": 3712361194,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "indexed",
+      "program": "NoHint",
+      "wall_ns": 4121382764,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "indexed",
+      "program": "Auto",
+      "wall_ns": 3974629701,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "indexed",
+      "program": "Blood",
+      "wall_ns": 3903281899,
+      "max_rss_kib": 4608,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "indexed",
+      "program": "Clean",
+      "wall_ns": 4060830533,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "indexed",
+      "program": "Bstr",
+      "wall_ns": 4023611129,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "runs",
+      "program": "Auto",
+      "wall_ns": 4121182012,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "runs",
+      "program": "Blood",
+      "wall_ns": 4097983279,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "runs",
+      "program": "Clean",
+      "wall_ns": 4189129349,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "runs",
+      "program": "Bstr",
+      "wall_ns": 4184763789,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "runs",
+      "program": "NoHint",
+      "wall_ns": 4279653648,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "pileup",
+      "program": "Blood",
+      "wall_ns": 6685128993,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "pileup",
+      "program": "Clean",
+      "wall_ns": 6728978974,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "pileup",
+      "program": "Bstr",
+      "wall_ns": 6703520101,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "pileup",
+      "program": "NoHint",
+      "wall_ns": 6876732470,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "pileup",
+      "program": "Auto",
+      "wall_ns": 6642695917,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 2,
+      "stage": "blocks",
+      "program": "Clean",
+      "wall_ns": 3154011206,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 2,
+      "stage": "blocks",
+      "program": "Bstr",
+      "wall_ns": 3168778189,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 2,
+      "stage": "blocks",
+      "program": "NoHint",
+      "wall_ns": 3250917772,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 2,
+      "stage": "blocks",
+      "program": "Auto",
+      "wall_ns": 3161831157,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 2,
+      "stage": "blocks",
+      "program": "libdeflate",
+      "wall_ns": 3562996226,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 2,
+      "stage": "blocks",
+      "program": "Blood",
+      "wall_ns": 3172883926,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 3,
+      "stage": "indexed",
+      "program": "Auto",
+      "wall_ns": 3963181567,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "indexed",
+      "program": "Blood",
+      "wall_ns": 3904707547,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "indexed",
+      "program": "Clean",
+      "wall_ns": 4050781167,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "indexed",
+      "program": "Bstr",
+      "wall_ns": 4039754530,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "indexed",
+      "program": "NoHint",
+      "wall_ns": 4144347835,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "runs",
+      "program": "Blood",
+      "wall_ns": 4070671230,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "runs",
+      "program": "Clean",
+      "wall_ns": 4203747502,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "runs",
+      "program": "Bstr",
+      "wall_ns": 4179590475,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "runs",
+      "program": "NoHint",
+      "wall_ns": 4274250053,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "runs",
+      "program": "Auto",
+      "wall_ns": 4131421834,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "pileup",
+      "program": "Blood",
+      "wall_ns": 6711535145,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "pileup",
+      "program": "Clean",
+      "wall_ns": 6756104814,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "pileup",
+      "program": "Bstr",
+      "wall_ns": 6684258079,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "pileup",
+      "program": "NoHint",
+      "wall_ns": 6804289182,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "pileup",
+      "program": "Auto",
+      "wall_ns": 6636601258,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "blocks",
+      "program": "Bstr",
+      "wall_ns": 3170499239,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 3,
+      "stage": "blocks",
+      "program": "NoHint",
+      "wall_ns": 3250165240,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 3,
+      "stage": "blocks",
+      "program": "Auto",
+      "wall_ns": 3159604572,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 3,
+      "stage": "blocks",
+      "program": "libdeflate",
+      "wall_ns": 3566342864,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 3,
+      "stage": "blocks",
+      "program": "Blood",
+      "wall_ns": 3169064031,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 3,
+      "stage": "blocks",
+      "program": "Clean",
+      "wall_ns": 3170204139,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 3,
+      "stage": "records",
+      "program": "NoHint",
+      "wall_ns": 3773309449,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "records",
+      "program": "Auto",
+      "wall_ns": 3797912392,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "records",
+      "program": "Blood",
+      "wall_ns": 3693695997,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "records",
+      "program": "Clean",
+      "wall_ns": 3690662592,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 3,
+      "stage": "records",
+      "program": "Bstr",
+      "wall_ns": 3708604757,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "runs",
+      "program": "Blood",
+      "wall_ns": 4066368229,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "runs",
+      "program": "Clean",
+      "wall_ns": 4197009762,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "runs",
+      "program": "Bstr",
+      "wall_ns": 4187977710,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "runs",
+      "program": "NoHint",
+      "wall_ns": 4276809244,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "runs",
+      "program": "Auto",
+      "wall_ns": 4122701135,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "pileup",
+      "program": "Clean",
+      "wall_ns": 6749206418,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "pileup",
+      "program": "Bstr",
+      "wall_ns": 6695179490,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "pileup",
+      "program": "NoHint",
+      "wall_ns": 6801869942,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "pileup",
+      "program": "Auto",
+      "wall_ns": 6650712246,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "pileup",
+      "program": "Blood",
+      "wall_ns": 6664776678,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "blocks",
+      "program": "NoHint",
+      "wall_ns": 3241550971,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 4,
+      "stage": "blocks",
+      "program": "Auto",
+      "wall_ns": 3166743586,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 4,
+      "stage": "blocks",
+      "program": "libdeflate",
+      "wall_ns": 3607486985,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 4,
+      "stage": "blocks",
+      "program": "Blood",
+      "wall_ns": 3180794542,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 4,
+      "stage": "blocks",
+      "program": "Clean",
+      "wall_ns": 3174196540,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 4,
+      "stage": "blocks",
+      "program": "Bstr",
+      "wall_ns": 3182551629,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 4,
+      "stage": "records",
+      "program": "Auto",
+      "wall_ns": 3795553432,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "records",
+      "program": "Blood",
+      "wall_ns": 3681830072,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "records",
+      "program": "Clean",
+      "wall_ns": 3678246318,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "records",
+      "program": "Bstr",
+      "wall_ns": 3702062550,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "records",
+      "program": "NoHint",
+      "wall_ns": 3768819867,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "indexed",
+      "program": "Blood",
+      "wall_ns": 3930091080,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "indexed",
+      "program": "Clean",
+      "wall_ns": 4086064194,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "indexed",
+      "program": "Bstr",
+      "wall_ns": 4047425908,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "indexed",
+      "program": "NoHint",
+      "wall_ns": 4140069371,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 4,
+      "stage": "indexed",
+      "program": "Auto",
+      "wall_ns": 4002056996,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "pileup",
+      "program": "Bstr",
+      "wall_ns": 6738368395,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "pileup",
+      "program": "NoHint",
+      "wall_ns": 6872443772,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "pileup",
+      "program": "Auto",
+      "wall_ns": 6744355361,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "pileup",
+      "program": "Blood",
+      "wall_ns": 6705033621,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "pileup",
+      "program": "Clean",
+      "wall_ns": 6762475375,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "blocks",
+      "program": "Auto",
+      "wall_ns": 3199881073,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 5,
+      "stage": "blocks",
+      "program": "libdeflate",
+      "wall_ns": 3583907845,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 5,
+      "stage": "blocks",
+      "program": "Blood",
+      "wall_ns": 3205419959,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 5,
+      "stage": "blocks",
+      "program": "Clean",
+      "wall_ns": 3163378897,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 5,
+      "stage": "blocks",
+      "program": "Bstr",
+      "wall_ns": 3173936135,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 5,
+      "stage": "blocks",
+      "program": "NoHint",
+      "wall_ns": 3246725181,
+      "max_rss_kib": 1792,
+      "check": 6626630233
+    },
+    {
+      "round": 5,
+      "stage": "records",
+      "program": "Blood",
+      "wall_ns": 3723253393,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "records",
+      "program": "Clean",
+      "wall_ns": 3734147288,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "records",
+      "program": "Bstr",
+      "wall_ns": 3758204343,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "records",
+      "program": "NoHint",
+      "wall_ns": 3859497559,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "records",
+      "program": "Auto",
+      "wall_ns": 3855757184,
+      "max_rss_kib": 3584,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "indexed",
+      "program": "Blood",
+      "wall_ns": 3959671624,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "indexed",
+      "program": "Clean",
+      "wall_ns": 4104150511,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "indexed",
+      "program": "Bstr",
+      "wall_ns": 4080752231,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "indexed",
+      "program": "NoHint",
+      "wall_ns": 4188212588,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "indexed",
+      "program": "Auto",
+      "wall_ns": 4031783882,
+      "max_rss_kib": 4352,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "runs",
+      "program": "Clean",
+      "wall_ns": 4259013533,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "runs",
+      "program": "Bstr",
+      "wall_ns": 4235692793,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "runs",
+      "program": "NoHint",
+      "wall_ns": 4342370052,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "runs",
+      "program": "Auto",
+      "wall_ns": 4176361700,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    },
+    {
+      "round": 5,
+      "stage": "runs",
+      "program": "Blood",
+      "wall_ns": 4147006221,
+      "max_rss_kib": 6144,
+      "check": 2333712031
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+namespace transcode
+
+// Keep the input and decoded record buffers alive through each write.
+// Only the BGZF output path needs a task pool.
+priv fn from_sam(move raw: io.Reader, to_bam: bool, threads: u64)
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
+    fails { seqair.Error, bgzf.Error, std.sys.IoError, deflate.Error } {
+    let (header, source) = seqair.SamReader.new(move raw)?.into_parts()
+    defer source.close_quiet()
+    if to_bam {
+        let out = bgzf.Writer.parallel(io.Writer.stdout(), 2, threads)?
+        try {
+            header.write_bam(mut out)?
+            while source.next(header)? is .Some(r) { r.write_bam(mut out)? }
+        } catch { e => { out.abort(); fail e } }
+        out.close()?
+    } else {
+        let out = io.Writer.stdout()
+        let text: Vec<u8> = []
+        try {
+            header.format_sam(mut text)?
+            out.write(text)?
+            while source.next(header)? is .Some(r) {
+                r.format_sam(header, mut text)?
+                out.write(text)?
+            }
+        } catch { e => { out.abort(); fail e } }
+        out.close()?
+    }
+}
+
+priv fn from_bam(move raw: io.Reader, to_bam: bool, threads: u64)
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
+    fails { seqair.Error, bgzf.Error, std.sys.IoError, deflate.Error } {
+    let (header, source) = seqair.Reader.new(bgzf.Reader.new(move raw))?.into_parts()
+    defer source.close_quiet()
+    if to_bam {
+        let out = bgzf.Writer.parallel(io.Writer.stdout(), 2, threads)?
+        try {
+            header.write_bam(mut out)?
+            while source.next()? is .Some(r) { r.write_bam(mut out)? }
+        } catch { e => { out.abort(); fail e } }
+        out.close()?
+    } else {
+        let out = io.Writer.stdout()
+        let text: Vec<u8> = []
+        try {
+            header.format_sam(mut text)?
+            out.write(text)?
+            while source.next()? is .Some(r) {
+                r.format_sam(header, mut text)?
+                out.write(text)?
+            }
+        } catch { e => { out.abort(); fail e } }
+        out.close()?
+    }
+}
+
+priv fn convert(kind: str, path: str, to_bam: bool, threads: u64)
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
+    fails { seqair.Error, bgzf.Error, std.sys.IoError, deflate.Error } {
+    let raw = if path == "-" { io.Reader.stdin() } else { io.Reader.open(path)? }
+    if kind == "bam" {
+        from_bam(move raw, to_bam, threads)?
+        return
+    }
+    from_sam(move raw, to_bam, threads)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() < 2 || args.len() > 4 || (args[0] != "sam" && args[0] != "bam") ||
+            (args[1] != "sam" && args[1] != "bam") {
+            std.sys.Stdio.eprintln("Usage: transcode sam|bam sam|bam [FILE|-] [BGZF_WORKERS]")
+            return 1
+        }
+        let path = if args.len() >= 3 { args[2].clone() } else { "-" }
+        let threads = if args.len() == 4 { bstr.parse_u64(args[3]) ?? return 1 } else { 1u64 }
+        try {
+            convert(args[0], path, args[1] == "bam", threads)?
+            0
+        } catch {
+            std.sys.IoError { kind, path: file } => { std.sys.Stdio.eprintln("$file: $kind"); 1 }
+            seqair.Error.Unsorted | seqair.Error.InvalidRegion | seqair.Error.Index | seqair.Error.MissingIndex |
+            seqair.Error.Record | seqair.Error.Auxiliary | seqair.Error.Header |
+            seqair.Error.Truncated | seqair.Error.Cigar => {
+                std.sys.Stdio.eprintln("Invalid SAM or BAM alignment")
+                1
+            }
+            bgzf.Error.Header | bgzf.Error.Size | bgzf.Error.Truncated | bgzf.Error.Corrupt |
+            bgzf.Error.Checksum | bgzf.Error.InvalidOffset | deflate.Error.InvalidLevel |
+            deflate.Error.Malformed | deflate.Error.Truncated | deflate.Error.OutputTooLarge |
+            deflate.Error.ChecksumMismatch | deflate.Error.Trailing => {
+                std.sys.Stdio.eprintln("BGZF stream error")
+                1
+            }
+        }
+    }
+}

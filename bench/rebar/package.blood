@@ -1,0 +1,6 @@
+Package {
+    name: "rebar_bench"
+    entry: "rebar_bench.main"
+    caps: [.Stdio, .Env]
+    deps: [Dep { name: "bstr" }]
+}

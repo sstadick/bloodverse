@@ -1,0 +1,274 @@
+{
+  "config": {
+    "command": "base-depth",
+    "input": {
+      "bytes": 109209558,
+      "sha256": "baf324674b16af34bed4cc9687cf61aefe17152dcba87ab1a13ba992f34b204c"
+    },
+    "flags": {
+      "1": [
+        "-t",
+        "1",
+        "-c",
+        "1000000"
+      ],
+      "8": [
+        "-t",
+        "8",
+        "-c",
+        "1000000"
+      ]
+    },
+    "extra": {
+      "Blood": [],
+      "Rust": [],
+      "Goose": []
+    },
+    "rounds": 3,
+    "expected_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f",
+    "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+    "blood_threads": null,
+    "executables": {
+      "Blood": "ec2ef485ed3f181f7c1f06bc81dfffb25312786b7fb4c31fafcecec05225bb67",
+      "Rust": "2240bdc53808040c5155699eb219d45a8f00fdd587f674dd97cc9d46a85d3299",
+      "Goose": "6f0d84b8c38ee9590b140947f098de2ed4b2c0d746684ab684eaca5ecf604259"
+    },
+    "driver_sha256": "579d3b0aa038760adfc46b3f2d22e72f106745b09dfe1d4a67dec123eadd80ce",
+    "filesystem": "tmpfs",
+    "index": {
+      "type": ".bai",
+      "bytes": 62008,
+      "sha256": "7c7939bc2603fa2bbe7091526753bd6974de74d949d444860464df6583f86975"
+    }
+  },
+  "start_utc": "2026-12-23T08:23:37.461047+00:00",
+  "runs": [
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "Blood",
+      "wall_ns": 1574940088,
+      "user_s": 1.28,
+      "system_s": 0.28,
+      "max_rss_kib": 5376,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "Rust",
+      "wall_ns": 8157774246,
+      "user_s": 9.41,
+      "system_s": 1.96,
+      "max_rss_kib": 485728,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "Goose",
+      "wall_ns": 4881676830,
+      "user_s": 4.81,
+      "system_s": 0.65,
+      "max_rss_kib": 163328,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 1,
+      "threads": 8,
+      "engine": "Rust",
+      "wall_ns": 5004047662,
+      "user_s": 9.96,
+      "system_s": 3.06,
+      "max_rss_kib": 2200248,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 1,
+      "threads": 8,
+      "engine": "Goose",
+      "wall_ns": 1291449788,
+      "user_s": 4.76,
+      "system_s": 0.94,
+      "max_rss_kib": 933120,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 1,
+      "threads": 8,
+      "engine": "Blood",
+      "wall_ns": 482809112,
+      "user_s": 1.37,
+      "system_s": 0.5,
+      "max_rss_kib": 293120,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 2,
+      "threads": 8,
+      "engine": "Goose",
+      "wall_ns": 1283543051,
+      "user_s": 4.74,
+      "system_s": 0.92,
+      "max_rss_kib": 929280,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 2,
+      "threads": 8,
+      "engine": "Blood",
+      "wall_ns": 485868382,
+      "user_s": 1.38,
+      "system_s": 0.51,
+      "max_rss_kib": 293376,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 2,
+      "threads": 8,
+      "engine": "Rust",
+      "wall_ns": 5045864550,
+      "user_s": 10.11,
+      "system_s": 3.03,
+      "max_rss_kib": 2224852,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "Rust",
+      "wall_ns": 8322179654,
+      "user_s": 9.66,
+      "system_s": 1.97,
+      "max_rss_kib": 485344,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "Goose",
+      "wall_ns": 4919334301,
+      "user_s": 4.86,
+      "system_s": 0.69,
+      "max_rss_kib": 163328,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "Blood",
+      "wall_ns": 1594203730,
+      "user_s": 1.33,
+      "system_s": 0.25,
+      "max_rss_kib": 5632,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "Goose",
+      "wall_ns": 4880911130,
+      "user_s": 4.78,
+      "system_s": 0.69,
+      "max_rss_kib": 163072,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "Blood",
+      "wall_ns": 1584364076,
+      "user_s": 1.3,
+      "system_s": 0.27,
+      "max_rss_kib": 5632,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "Rust",
+      "wall_ns": 8174215474,
+      "user_s": 9.47,
+      "system_s": 1.96,
+      "max_rss_kib": 485116,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 3,
+      "threads": 8,
+      "engine": "Blood",
+      "wall_ns": 478836278,
+      "user_s": 1.4,
+      "system_s": 0.5,
+      "max_rss_kib": 283392,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 3,
+      "threads": 8,
+      "engine": "Rust",
+      "wall_ns": 5021260976,
+      "user_s": 9.93,
+      "system_s": 3.06,
+      "max_rss_kib": 2216012,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    },
+    {
+      "round": 3,
+      "threads": 8,
+      "engine": "Goose",
+      "wall_ns": 1321995445,
+      "user_s": 4.8,
+      "system_s": 0.9,
+      "max_rss_kib": 933120,
+      "file_bytes": 569956346,
+      "output_bytes": 569956346,
+      "output_sha256": "9702bdd00cc2fc2da5ace58e07e5547d11b26602e0f0a3b5d2063a28e476900f"
+    }
+  ]
+}

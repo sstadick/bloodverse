@@ -1,0 +1,293 @@
+{
+  "config": {
+    "command": "merge-adjacent",
+    "input": {
+      "bytes": 551523443,
+      "sha256": "825dd615bcba2d4e841e46e775a7b4a9ab75d146ddfb15f8b10a1956e5d20012"
+    },
+    "flags": {
+      "1": []
+    },
+    "extra": {
+      "Blood": [],
+      "Clean": [],
+      "Thin": [],
+      "Native": [],
+      "LocalThin": [],
+      "LocalNative": []
+    },
+    "rounds": 3,
+    "expected_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c",
+    "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31
+    ],
+    "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+    "blood_threads": null,
+    "executables": {
+      "Blood": "ec2ef485ed3f181f7c1f06bc81dfffb25312786b7fb4c31fafcecec05225bb67",
+      "Clean": "40688fff02d6e75a5915d2dae681f1a973043273552e03c4c864c219aa9ac230",
+      "Thin": "b70f365dd41063d269e843d097c398843197a6516a207e9fdb1e3c5955191d71",
+      "Native": "6765b27a3c220f632b608d0d8b0e024afd66403c4cea8c469401cc52f3608d86",
+      "LocalThin": "9f5d5323c9eb1741b2bc878b6418858302608c311523b58887eaf7017757571c",
+      "LocalNative": "fd55186f4312ece7cf2e1216ef24f14b13f825aa71f46f9baca18677e9f2b7f9"
+    },
+    "driver_sha256": "6fba79d7893bd5e2d73da5f8b66743713c6718c7b90ac5221200b654083e6db4",
+    "filesystem": "tmpfs",
+    "affinity_by_budget": {
+      "1": [
+        0
+      ]
+    }
+  },
+  "start_utc": "2026-12-23T09:05:56.780714+00:00",
+  "runs": [
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "Blood",
+      "wall_ns": 890190254,
+      "user_s": 0.59,
+      "system_s": 0.29,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "Clean",
+      "wall_ns": 895223708,
+      "user_s": 0.57,
+      "system_s": 0.32,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "Thin",
+      "wall_ns": 884458261,
+      "user_s": 0.56,
+      "system_s": 0.32,
+      "max_rss_kib": 2816,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "Native",
+      "wall_ns": 882426957,
+      "user_s": 0.58,
+      "system_s": 0.29,
+      "max_rss_kib": 2816,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "LocalThin",
+      "wall_ns": 880628684,
+      "user_s": 0.61,
+      "system_s": 0.26,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "LocalNative",
+      "wall_ns": 876529812,
+      "user_s": 0.56,
+      "system_s": 0.3,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "Thin",
+      "wall_ns": 876590234,
+      "user_s": 0.56,
+      "system_s": 0.31,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "Native",
+      "wall_ns": 877911672,
+      "user_s": 0.55,
+      "system_s": 0.31,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "LocalThin",
+      "wall_ns": 876045688,
+      "user_s": 0.53,
+      "system_s": 0.34,
+      "max_rss_kib": 2816,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "LocalNative",
+      "wall_ns": 867570950,
+      "user_s": 0.55,
+      "system_s": 0.3,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "Blood",
+      "wall_ns": 884453557,
+      "user_s": 0.59,
+      "system_s": 0.29,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "Clean",
+      "wall_ns": 892662542,
+      "user_s": 0.56,
+      "system_s": 0.32,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "LocalThin",
+      "wall_ns": 882138238,
+      "user_s": 0.55,
+      "system_s": 0.32,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "LocalNative",
+      "wall_ns": 878815597,
+      "user_s": 0.55,
+      "system_s": 0.32,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "Blood",
+      "wall_ns": 884155726,
+      "user_s": 0.58,
+      "system_s": 0.29,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "Clean",
+      "wall_ns": 890311215,
+      "user_s": 0.56,
+      "system_s": 0.32,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "Thin",
+      "wall_ns": 872792472,
+      "user_s": 0.55,
+      "system_s": 0.32,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "Native",
+      "wall_ns": 873505301,
+      "user_s": 0.55,
+      "system_s": 0.31,
+      "max_rss_kib": 2816,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    }
+  ]
+}

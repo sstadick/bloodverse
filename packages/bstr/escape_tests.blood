@@ -1,0 +1,24 @@
+namespace bstr
+
+test "escape all bytes and incomplete escapes" {
+    let all = std.bytes.Bytes.new()
+    for i in 0..256 { all.push_byte(i.to_u8()) }
+    assert equal(unescape_bytes(escape_bytes(all)), all)
+    assert escape_bytes(b"a \xff\n") == "a\\x20\\xFF\\n"
+    assert equal(unescape_bytes("\\xZ\\q\\xfF"), b"\\xZ\\q\xff")
+    assert equal(unescape_bytes("\\x\\n"), "\\x\\n")
+}
+
+test "dense malformed runs and reusable escape outputs" {
+    let bytes = repeatn(b"\xff\x80\xf5", 1729)
+    assert equal(to_str_lossy(bytes), repeatn("�", bytes.len()))
+    let text = std.bytes.Bytes.new()
+    text.push_str("prefix")
+    escape_bytes_into(bytes, mut text)
+    assert equal(text.view_range(0, 6), "prefix")
+    let out = std.bytes.Bytes.new()
+    out.push_byte('|')
+    unescape_bytes_into(text.view_range(6, text.len()), mut out)
+    assert out.view_of()[0] == '|'
+    assert equal(out.view_range(1, out.len()), bytes)
+}

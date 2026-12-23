@@ -1,0 +1,45 @@
+namespace fastx
+
+/// Append .fai rows for this input without storing complete sequences.
+/// Start at file offset zero. Require unique UTF-8 names and consistently
+/// wrapped lines, including the FASTQ qualities. Restore out on failure.
+pub fn Reader.index_with<S: ?Discard + io.BufRead>(mut r: Reader<S>, mut out: std.bytes.Bytes,
+    request: (mut S, u64) -> () fails E) fails { Error, E } {
+    if r.position != 0 { fail Error { record: r.number, message: "expected beginning of file" } }
+    let start = out.len()
+    errdefer out.truncate(start)
+    let seen = std.Map.new<str, u64>()
+    while scan(mut r, false, request)? {
+        let raw = r.title.view_range(0, r.name_end)
+        let name = std.text.from_utf8_slice(raw) catch {
+            _ => fail Error { record: r.number, message: "invalid .fai name" }
+        }
+        for c in raw {
+            if c <= 32 || c == 127 { fail Error { record: r.number, message: "invalid .fai name" } }
+        }
+        if seen.contains_str(name) { fail Error { record: r.number, message: "duplicate .fai name" } }
+        seen.insert(move name, r.number)
+        let layout = r.layout
+        if layout.length == 0 { fail Error { record: r.number, message: "empty sequence in .fai input" } }
+        out.push_bytes(raw)
+        out.push_byte('\t')
+        out.push_u64(layout.length)
+        out.push_byte('\t')
+        out.push_u64(layout.offset)
+        out.push_byte('\t')
+        out.push_u64(layout.bases)
+        out.push_byte('\t')
+        out.push_u64(layout.width)
+        if layout.fastq {
+            out.push_byte('\t')
+            out.push_u64(layout.quality)
+        }
+        out.push_byte('\n')
+    }
+}
+
+/// Append .fai rows from a plain file or standard input.
+pub fn Reader.index(mut r: Reader<io.Reader>, mut out: std.bytes.Bytes)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError } {
+    r.index_with(mut out, { mut input, n => let _ = input.peek(n)? })?
+}

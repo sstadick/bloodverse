@@ -1,0 +1,95 @@
+namespace seqair
+
+// These synthetic offsets exercise chunk merging and lower bounds alone.
+// The integration suite builds real virtual offsets for both index formats.
+priv fn test_index(csi: bool) -> Vec<u8> {
+    let data: Vec<u8> = []
+    if csi {
+        data.push_bytes(b"CSI\x01")
+        data.push_u32_le(14)
+        data.push_u32_le(5)
+        data.push_u32_le(2)
+        data.push_bytes("ab")
+    } else {
+        data.push_bytes(b"BAI\x01")
+    }
+    data.push_u32_le(2)
+    data.push_u32_le(4)
+    for bin in [4682u32, 0, 4681, 37450] {
+        data.push_u32_le(bin)
+        if csi { data.push_u64_le(if bin == 4682 { 17 } else { 0 }) }
+        data.push_u32_le(2)
+        match bin {
+            0 => for n in [2u64, 6, 9, 20] { data.push_u64_le(n) }
+            4681 => for n in [5u64, 10, 25, 26] { data.push_u64_le(n) }
+            4682 => for n in [20u64, 21, 23, 27] { data.push_u64_le(n) }
+            _ => for n in [2u64, 27, 19, 0] { data.push_u64_le(n) }
+        }
+    }
+    if !csi {
+        data.push_u32_le(2)
+        data.push_u64_le(0)
+        data.push_u64_le(17)
+    }
+    data.push_u32_le(0)
+    if !csi { data.push_u32_le(0) }
+    data
+}
+
+test "BAI and CSI overlap planning, metadata, sorting, empty queries and bounds" {
+    for csi in [false, true] {
+        let data = test_index(csi)
+        let index = parse_index(data)?
+        assert index.is_csi() == csi && index.len() == 2
+        assert index.has_bins(0) && !index.has_bins(1)
+        let out: Vec<Chunk> = []
+        index.query(0, 0, 16384, mut out)?
+        assert out.len() == 2 && out[0].begin == 2 && out[0].end == 20
+        assert out[1].begin == 25 && out[1].end == 26
+        index.query(0, 16384, 16385, mut out)?
+        assert out.len() == 2 && out[0].begin == 17 && out[0].end == 21
+        assert out[1].begin == 23 && out[1].end == 27
+        index.query(0, 0, 536870912, mut out)?
+        assert out.len() == 2 && out[0].begin == 2 && out[0].end == 21
+        assert out[1].begin == 23 && out[1].end == 27
+        index.query(1, 0, 13, mut out)?
+        assert out.len() == 0
+        index.query(0, 1, 1, mut out)?
+        assert out.len() == 0
+        let too_far = try index.query(0, 0, 536870913, mut out)
+        let reversed = try index.query(0, 7, 2, mut out)
+        let bad_id = try index.query(2, 0, 1, mut out)
+        assert too_far is .Err(Error.InvalidRegion) && reversed is .Err(Error.InvalidRegion)
+        assert bad_id is .Err(Error.InvalidRegion)
+    }
+}
+
+test "truncated and malformed index sections fail cleanly" {
+    for csi in [false, true] {
+        let data = test_index(csi)
+        for i in 0..data.len() {
+            let attempt = try parse_index(data.view_of()[..i])
+            assert attempt is .Err(Error.Index)
+        }
+        data.push_u64_le(7)
+        let _ = parse_index(data)?
+        data.push(0)
+        let trailing = try parse_index(data)
+        assert trailing is .Err(Error.Index)
+    }
+    let data = test_index(false)
+    data.put_u32_le(12, 4681)
+    let duplicate = try parse_index(data)
+    assert duplicate is .Err(Error.Index)
+    data.put_u32_le(12, 37449)
+    let invalid_id = try parse_index(data)
+    assert invalid_id is .Err(Error.Index)
+    data.put_u32_le(12, 4682)
+    data.put_u32_le(20, 99)
+    let reversed = try parse_index(data)
+    assert reversed is .Err(Error.Index)
+    let csi = test_index(true)
+    csi.put_u32_le(8, 11)
+    let depth = try parse_index(csi)
+    assert depth is .Err(Error.Index)
+}

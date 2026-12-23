@@ -1,0 +1,61 @@
+namespace intervals
+
+/// Number of overlapping intervals and the length of their union inside
+/// the query. Duplicates contribute to count and share the same bases.
+@derive(Copy, Eq)
+pub struct Coverage {
+    pub count: u64 = 0
+    pub bases: u32 = 0
+}
+
+@inline(always)
+priv fn extend(mut total: Coverage, mut through: u32, end: u32, x: Interval) {
+    total.count += 1
+    let right = std.num.min(end, x.end)
+    if through < right {
+        total.bases += right - std.num.max(through, x.begin)
+        through = right
+    }
+}
+
+/// Visit overlapping spans in sorted order. Each skip discards one or
+/// more entire blocks. Callback errors end the query immediately.
+pub fn Index.visit(index: Index, sequence: u32, begin: u32, end: u32, hit: Interval -> () fails E) fails E {
+    if begin >= end { return }
+    let lower = key(sequence, begin)
+    let upper = key(sequence, end)
+    let data = index.items()
+    let maxima = index.maxima.view_of()
+    let leaves = maxima.len() / 2
+    let i: u64 = 0
+    while i < data.len() {
+        let block = i / BLOCK
+        if maxima[leaves + block] <= lower {
+            i = skip(maxima, block, lower)
+            if i >= data.len() { break }
+        }
+        let stop = std.num.min(i + BLOCK, data.len())
+        while i < stop {
+            let x = data[i]
+            if key(x.sequence, x.begin) >= upper { return }
+            if key(x.sequence, x.end) > lower { hit(x)? }
+            i += 1
+        }
+    }
+}
+
+/// Count overlaps and covered positions in a half-open query.
+pub fn Index.coverage(index: Index, sequence: u32, begin: u32, end: u32) -> Coverage {
+    let total = Coverage {}
+    let through = begin
+    index.visit(sequence, begin, end) { x => extend(mut total, mut through, end, x) }
+    total
+}
+
+/// Count overlaps and covered positions in a half-open query.
+pub fn Tree.coverage(tree: Tree, sequence: u32, begin: u32, end: u32) -> Coverage {
+    let total = Coverage {}
+    let through = begin
+    tree.visit(sequence, begin, end) { x => extend(mut total, mut through, end, x) }
+    total
+}

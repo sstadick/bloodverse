@@ -1,0 +1,29 @@
+namespace io
+
+@budget(max_heap_allocs: 0)
+priv fn reuse_buffer(pool: BufferPool) {
+    let data = pool.take()
+    assert data.len() == 0 && data.cap() == 256
+    data.push_bytes("reused")
+    pool.recycle(move data)
+}
+
+test "the buffer cache reuses allocations and tolerates excess or oversized returns" {
+    let pool = BufferPool.new(256, 1)
+    let a = pool.take()
+    let b = pool.take()
+    let c = pool.take()
+    a.push_bytes("first")
+    b.push_bytes("second")
+    c.resize(500, 1)
+    pool.recycle(move c)
+    pool.recycle(move a)
+    pool.recycle(move b)
+    reuse_buffer(pool)
+    reuse_buffer(pool)
+    let last = pool.take()
+    pool.release()
+    assert last.len() == 0 && last.cap() == 256
+    last.push_byte('x')
+    assert last.len() == 1
+}

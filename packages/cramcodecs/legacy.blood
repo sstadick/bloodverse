@@ -1,0 +1,17 @@
+namespace cramcodecs
+
+/// Optional expansion of CRAM methods 2 and 3. A successful call must
+/// fill the destination exactly. One provider may serve multiple workers.
+pub service External {
+    fn expand(method: u8, data: [u8], mut out: [u8]) fails { Error };
+}
+
+/// Decode built-in methods only, reporting Unsupported for optional blocks.
+pub layer Builtin: External {
+    fn expand(_method: u8, _data: [u8], mut _out: [u8]) fails { Error } { fail Error.Unsupported }
+}
+
+priv fn legacy(method: u8, data: [u8], mut out: [u8]) needs { External } fails { Error } {
+    if data.len() == 0 { fail Error.Truncated }
+    External.expand(method, data, mut out)?
+}

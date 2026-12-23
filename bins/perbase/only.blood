@@ -1,0 +1,202 @@
+namespace perbase
+
+priv struct Blocks {
+    priv names: bstr.Interner
+    priv ranges: Vec<intervals.Interval>
+    // One first span per name. A missing begin marks a name with
+    // no clipped blocks. A missing sequence means the sorted path
+    // owns every span for the name.
+    priv first: Vec<intervals.Interval>
+    priv added: u64 = 0
+}
+
+priv fn new_blocks() -> Blocks {
+    Blocks { names: bstr.Interner.new(), ranges: [], first: [] }
+}
+
+priv fn Blocks.id(mut groups: Blocks, name: [u8]) -> u32 fails { Problem } {
+    let id = groups.names.intern(name) catch {
+        _ => fail Problem { message: "too many pairs in region" }
+    }
+    if id.to_u64() == groups.first.len() {
+        if !bstr.is_utf8(name) { fail Problem { message: "invalid query name" } }
+        groups.first.push(intervals.Interval { sequence: id, begin: std.u32.MAX, end: 0 })
+    }
+    id
+}
+
+// The Rust implementation clips an end on or past the last position
+// to that position and marks it as open. When mates are unioned the
+// first sorted block's mark survives, even if a later block extends it.
+priv fn Blocks.finish(mut groups: Blocks, mut counts: coverage.Counter) {
+    for run in groups.first {
+        if run.sequence != std.u32.MAX && run.begin != std.u32.MAX {
+            counts.add(run.begin, if (run.tag & 1) != 0 { counts.len() } else { run.end })
+        }
+    }
+    groups.first.clear()
+    groups.added = 0
+    let n = groups.ranges.len()
+    let parts = groups.ranges.slice_mut(0, n)
+    intervals.sort(mut parts)
+    let i: u64 = 0
+    while i < n {
+        let run = parts[i]
+        i += 1
+        while i < n && parts[i].sequence == run.sequence && parts[i].begin <= run.end {
+            run.end = std.num.max(run.end, parts[i].end)
+            i += 1
+        }
+        counts.add(run.begin, if (run.tag & 1) != 0 { counts.len() } else { run.end })
+    }
+    groups.ranges.clear()
+    groups.names.clear()
+}
+
+@inline(always)
+priv fn passes(o: Options, record: seqair.Record) -> bool {
+    (record.flags & o.include) == o.include && (record.flags & o.exclude) == 0 && record.mapq >= o.mapq
+}
+
+@inline
+priv fn candidate(rec: seqair.Record) -> bool {
+    if (rec.flags & 1) == 0 || rec.tid != rec.mate_tid { return false }
+    let span = rec.end.to_i64() - rec.pos.to_i64()
+    rec.template_len.to_i64().abs() / 2 < span || (rec.mate_pos.to_i64() - rec.pos.to_i64()).abs() < span
+}
+
+@inline(always)
+priv fn tally(mut counts: coverage.Counter, mut groups: Blocks, id: u32, begin: u64, stop: u64,
+    job: intervals.Interval) fails { Problem } {
+    if begin >= job.end.to_u64() || stop <= job.begin.to_u64() || stop <= begin { return }
+    let a = std.num.max(begin, job.begin.to_u64()).to_u32() - job.begin
+    let b = std.num.min(stop, job.end.to_u64()).to_u32() - job.begin
+    if id == std.u32.MAX { counts.add(a, b); return }
+    if groups.added >= 2147483648 { fail Problem { message: "too many mate blocks in region" } }
+    let ordinal = groups.added.to_u32() << 1
+    groups.added += 1
+    let open = b == counts.len()
+    let block = intervals.Interval { sequence: id, begin: a,
+        end: if open { b - 1 } else { b }, tag: if open { ordinal | 1 } else { ordinal } }
+    // Extend only on a later start inside the first span. Keep that
+    // span's mark. Ties and disconnected spans take the sorted path.
+    // Extending an end cannot change the winning mark in a later
+    // tie. A marked span already has the largest possible endpoint,
+    // and an unmarked span precedes every later mark at that start.
+    let i = id.to_u64()
+    let first = groups.first[i]
+    if first.sequence != std.u32.MAX {
+        if first.begin == std.u32.MAX {
+            groups.first[i] = block
+            return
+        }
+        if first.begin < a && a <= first.end {
+            groups.first[i].end = std.num.max(first.end, block.end)
+            return
+        }
+        groups.ranges.push(first)
+        groups.first[i].sequence = std.u32.MAX
+    }
+    groups.ranges.push(block)
+}
+
+@inline(always)
+priv fn count_record(o: Options, job: intervals.Interval, record: seqair.Record, mut counts: coverage.Counter, mut groups: Blocks) fails { Problem } {
+    if !passes(o, record) { return }
+    let pos = record.pos.to_u64()
+    if record.cigar_len == 1 && (record.cigar(0) & 15) == 0 && (record.flags & 4) == 0 &&
+        record.reference_len > 0 && (!o.mate || !candidate(record)) {
+        let left = std.num.max(record.pos.to_u32(), job.begin)
+        let right = std.num.min(record.end, job.end)
+        counts.add(left - job.begin, right - job.begin)
+        return
+    }
+    if o.fast {
+        tally(mut counts, mut groups, std.u32.MAX, pos, record.end.to_u64(), job)?
+        return
+    }
+    let id = if o.mate && candidate(record) { groups.id(record.name())? } else { std.u32.MAX }
+    // Adjacent matching, deletion and mismatch operations have equal
+    // coverage. Only a reference skip separates their covered spans.
+    let start = pos
+    for i in 0..record.cigar_len.to_u64() {
+        let word = record.cigar(i)
+        let len = (word >> 4).to_u64()
+        match word & 15 {
+            0 | 2 | 7 | 8 => {
+                pos += len
+                if id != std.u32.MAX {
+                    tally(mut counts, mut groups, id, start, pos, job)?
+                    start = pos
+                }
+            }
+            3 => {
+                tally(mut counts, mut groups, id, start, pos, job)?
+                pos += len
+                start = pos
+            }
+            _ => ()
+        }
+    }
+    tally(mut counts, mut groups, id, start, pos, job)?
+}
+
+priv fn load_counts(o: Options, header: seqair.Header, job: intervals.Interval, mut reader: alignments.Records, index: alignments.Index,
+    mut cursor: alignments.Cursor, mut counts: coverage.Counter, mut groups: Blocks)
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, seqair.Error, cram.Error, Problem } {
+    reader.fetch(header, index, mut cursor, job.sequence, job.begin, job.end)?
+    counts.reset(job.end - job.begin)
+    reader.visit_in(header, mut cursor, { record => count_record(o, job, record, mut counts, mut groups)? })?
+    if o.mate { groups.finish(mut counts) }
+}
+
+@inline(always)
+priv fn only_row(mut cursor: bstr.DecimalCursor, mut text: std.bytes.Bytes, name: [u8], start: u64, end: u64, depth: u64, bed: bool) {
+    text.push_bytes(name)
+    text.push_byte('\t')
+    cursor.pair(mut text, start, '\t', end)
+    if bed { text.push_byte('\t') }
+    tsv.end_row_u64(mut text, depth)
+}
+
+// Pack a short reference name with its delimiter once for the job.
+priv fn short_prefix(name: [u8]) -> u64 {
+    let word: u64 = 9
+    if name.len() < 8 {
+        for i in 0..name.len() { word = (word << 8) | name[name.len() - 1 - i].to_u64() }
+    }
+    word
+}
+
+priv fn format_counts(o: Options, job: intervals.Interval, counts: coverage.Counter,
+    name: [u8], mut text: std.bytes.Bytes, mut started: bool, write: (mut std.bytes.Bytes) -> () fails E) fails E {
+    let offset = job.begin.to_u64() + o.base
+    let cursor = bstr.DecimalCursor.new()
+    let lead = short_prefix(name)
+    counts.runs({ a, b, depth =>
+        let start = offset + a.to_u64()
+        let end = offset + b.to_u64()
+        if !started && (!o.individual || depth != 0 || o.zeros) {
+            text.push_str("REF\tPOS\tEND\tDEPTH\n")
+            started = true
+        }
+        if !o.individual {
+            only_row(mut cursor, mut text, name, start, end, depth, o.bed_format)
+            if text.len() >= o.batch_size { write(mut text)?; text.clear() }
+        } else if depth != 0 || o.zeros {
+            for pos in start..end {
+                if name.len() < 8 {
+                    text.push_u64_le(lead)
+                    text.truncate(text.len() - 7 + name.len())
+                } else {
+                    text.push_bytes(name)
+                    text.push_byte('\t')
+                }
+                cursor.adjacent(mut text, pos, '\t')
+                if o.bed_format { text.push_byte('\t') }
+                tsv.end_row_u64(mut text, depth)
+                if text.len() >= o.batch_size { write(mut text)?; text.clear() }
+            }
+        }
+    })?
+}

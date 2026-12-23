@@ -1,0 +1,54 @@
+namespace cramcodecs
+
+// Small independent frames from HTSCodecs 1.6.0. Reuse scratch in both
+// directions across rANS, arithmetic, qualities and names.
+test "independent entropy frames and reusable state" {
+    let decoder = Decoder.new(4096)
+    let out: Vec<u8> = []
+    let frame4 = b"\x00!\x00\x00\x000\x00\x00\x00A\x88\x00B\x00\x82\xaaN\x85U\x00\x86ZBA\x00\x00\x00\x08\x0coCA\x00\x00\x00\x080\x9d\x00\x00\x91p"
+    let expected4 = b"BANANABANANABANANABANANABANANABANANABANANABANANA"
+    let frame5 = b"\x000AB\x00N\x00!\x0a\x15\xf6\xc8b\x00\xc02S\x05'\xbfc\x00\xc02S\x05\x00\xdb\x00<"
+    let expected5 = b"BANANABANANABANANABANANABANANABANANABANANABANANA"
+    let frame6 = b"\x000O\x00\xd8\xb4[q\x99;\xc3\xee\xd3\xce\xdd\x0d\x08\x1fj.\x00"
+    let expected6 = b"BANANABANANABANANABANANABANANABANANABANANABANANA"
+    let frame7 = b"\x18\x05\x06\x03\xff\x01\x00\x00~\x02\x22\x0d\xaf!#  \x01\xff\xff\x01\xa3\x02\x06\x0a\xee\x00\xc1\xff\xff\xf5\x01\xe1\x93&{/\x00"
+    let expected7 = b"!#!#!#!#!#!#!#!#!#!#!#!#"
+    let frame8 = b"\x18\x00\x00\x00\x04\x00\x00\x00\x00\x80\x07\xa0\x04\x02\x05\x06\x01\x07\x05\x06 \x04\x01\x00\x00\x00\x06\x0e \x0c\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x81\x0c\xa0\x05\x05\x00ader\x034!\x00\x80\x07\xa0\x03\x02\x07\x08\x01\x06G\x00\x05\x08\x04 \x02\x01\x01\x80\x05\xa0\x03\x01\x0c\x00"
+    let expected8 = b"read1\x00read2\x00read3\x00read3\x00"
+    for k in [4u8, 5, 6, 7, 8, 8, 6, 4, 7, 5] {
+        let frame: [u8] = match k { 4 => frame4, 5 => frame5, 6 => frame6, 7 => frame7, _ => frame8 }
+        let expected: [u8] = match k { 4 => expected4, 5 => expected5, 6 => expected6, 7 => expected7, _ => expected8 }
+        decoder.decode(k, frame, expected.len(), mut out)?
+        assert std.bytes.eq(out, expected)
+        let short = try decoder.decode(k, frame[..1], expected.len(), mut out)
+        assert short is .Err(_) && out.len() == 0
+    }
+}
+
+test "decoder limits and malformed frames leave no partial bytes" {
+    let decoder = Decoder.new(12)
+    let out: Vec<u8> = [1, 2, 3]
+    let huge = try decoder.decode(5, b"", 13, mut out)
+    assert huge is .Err(Error.Limit) && out.len() == 0
+    let unknown = try decoder.decode(99, b"", 1, mut out)
+    assert unknown is .Err(Error.Unsupported) && out.len() == 0
+    let bad = try decoder.decode(6, b"\x20\x03xy", 4, mut out)
+    assert bad is .Err(Error.Invalid) && out.len() == 0
+    let cut = try decoder.decode(5, b"\x20\x04xy", 4, mut out)
+    assert cut is .Err(Error.Truncated) && out.len() == 0
+    let stripe = try decoder.decode(5, b"\x08\x04\x00", 4, mut out)
+    assert stripe is .Err(Error.Invalid) && out.len() == 0
+    decoder.decode(5, b"\x20\x04ACGT", 4, mut out)?
+    assert std.bytes.eq(out, b"ACGT")
+}
+
+test "pure Blood rejects optional methods even inside arithmetic streams" {
+    let decoder = Decoder.new(20)
+    let out: Vec<u8> = [1]
+    for method in [2u8, 3] {
+        let r = try decoder.decode(method, b"x", 3, mut out)
+        assert r is .Err(Error.Unsupported) && out.len() == 0
+    }
+    let nested = try decoder.decode(6, b"\x04\x03x", 3, mut out)
+    assert nested is .Err(Error.Unsupported) && out.len() == 0
+}

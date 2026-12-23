@@ -1,0 +1,282 @@
+namespace perbase
+
+// At most one outstanding job per output channel. The parent drains the
+// channels in order, recycling a slot only after the matching Done marker.
+priv struct Job { priv range: intervals.Interval, priv more: Vec<intervals.Interval>, priv slot: u64 }
+priv enum Piece { Data(std.bytes.Bytes), Boundary(Edge), Done, Failed(Problem) }
+
+// Group small, empty results for scheduling only. Counting and run
+// boundaries still use the individual regions in their original order.
+priv fn submit(o: Options, header: seqair.Header, index: alignments.Index, mut jobs: Plan,
+    pending: std.sync.Channel<Job>, slot: u64) -> bool fails { Problem } {
+    let .Some(range) = next_part(mut jobs, header, index) else { return false }
+    let more: Vec<intervals.Interval> = []
+    if !((o.individual || o.command == .Base) && o.zeros) && range.tag == NO_HITS {
+        while more.len() < 4095 {
+            let .Some(next) = next_part(mut jobs, header, index) else { break }
+            more.push(next)
+            if next.tag != NO_HITS { break }
+        }
+    }
+    if pending.send(Job { range, slot, more }).is_err() { fail Problem { message: "worker queue closed" } }
+    true
+}
+
+// A worker may send the first few batches of any job. Only workers
+// within the next 'ahead' slots can continue past that point. This lets
+// early jobs finish without storing an entire TSV chunk per worker.
+priv struct Lookahead {
+    priv ahead: u64
+    priv batches: u64
+    priv gates: Vec<std.sync.Semaphore>
+}
+
+priv fn lookahead(o: Options, active: u64, capacity: u64) -> Lookahead {
+    let ahead: u64 = if o.mate { 12 } else { 8 }
+    let batches: u64 = if o.mate { 4 } else { 8 }
+    let gates: Vec<std.sync.Semaphore> = []
+    if active <= ahead || capacity <= batches || o.budget <= 4194304 {
+        return Lookahead { ahead, batches: std.u64.MAX, gates }
+    }
+    for i in 0..active {
+        gates.push(std.sync.Semaphore.new(if i < ahead { 1 } else { 0 }))
+    }
+    Lookahead { ahead, batches, gates }
+}
+
+// Done proves the worker no longer touches this slot. A short job
+// leaves its permit unused. Remove it before assigning a new job here.
+priv fn advance(order: Lookahead, next: u64, remaining: u64) {
+    if order.gates.len() == 0 { return }
+    let _ = order.gates[next].try_acquire_one()
+    if remaining > order.ahead {
+        order.gates[(next + order.ahead) % order.gates.len()].release(1)
+    }
+}
+
+priv fn post(output: std.sync.Channel<Piece>, spare: io.BufferPool, order: Lookahead,
+    slot: u64, mut sent: u64, mut data: std.bytes.Bytes) fails { Problem } {
+    if sent == order.batches { order.gates[slot].acquire(1) }
+    sent += 1
+    let chunk = std.mem.replace(mut data, spare.take())
+    if output.send(.Data(move chunk)).is_err() { fail Problem { message: "output closed" } }
+}
+
+priv fn work(o: Options, header: seqair.Header, index: alignments.Index, mut reader: alignments.Records, move first: Job,
+    pending: std.sync.Channel<Job>, spare: io.BufferPool, order: Lookahead, slots: [std.sync.Channel<Piece>], mut current: u64)
+    needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External }
+    fails { std.sys.IoError, Problem, bgzf.Error, seqair.Error, cram.Error, pileup.Error } {
+    let ref = open_reference(o)?
+    defer close_reference(move ref)
+    let d = new_depth(o, true)
+    let job = move first
+    loop {
+        current = job.slot
+        if pending.is_closed() { return }
+        let output = slots[current]
+        let sent: u64 = 0
+        for j in 0..=job.more.len() {
+            let part = if j == 0 { job.range } else { job.more[j - 1] }
+            if (part.tag & (FROM_LEFT | INTO_RIGHT)) != 0 && !o.individual {
+                set_name(mut d, header, part)
+                load_counts(o, header, part, mut reader, index, mut d.cursor, mut d.counts, mut d.blocks)?
+                tile_rows(o, part, d.counts, d.name, mut d.text, output, { mut data =>
+                    post(output, spare, order, current, mut sent, mut data)?
+                })?
+                continue
+            }
+            process_region(mut d, o, header, mut reader, index, mut ref, part, { mut data => post(output, spare, order, current, mut sent, mut data)? })?
+        }
+        if d.text.len() != 0 { post(output, spare, order, current, mut sent, mut d.text)?; d.text.clear() }
+        if output.send(.Done).is_err() { return }
+        job = pending.recv() ?? return
+    }
+}
+
+priv fn worker(o: Options, header: seqair.Header, index: alignments.Index, pending: std.sync.Channel<Job>,
+    spare: io.BufferPool, order: Lookahead, slots: [std.sync.Channel<Piece>]) needs { std.sys.Fs, std.sys.Stdio, cramcodecs.External } {
+    let first = pending.recv() ?? return
+    let current = first.slot
+    let problem = try {
+        let reader = index.reopen(o.input, header, o.reference, fields(o))?
+        defer reader.close_quiet()
+        work(o, header, index, mut reader, move first, pending, spare, order, slots, mut current)?
+        return
+    } catch {
+        Problem { message, record } => Problem { message, record }
+        std.sys.IoError { kind, path } => Problem { message: "$path: $kind" }
+        cram.Error.Unsupported => Problem { message: "unsupported CRAM version or encoding" }
+        cram.Error.Reference => Problem { message: "missing or mismatched CRAM reference, supply an indexed FASTA with -r" }
+        cram.Error.Index => Problem { message: "invalid or mismatched CRAI" }
+        cram.Error.MissingIndex => Problem { message: "expected a CRAI index for CRAM" }
+        cram.Error.InvalidRegion => Problem { message: "invalid CRAM region" }
+        cram.Error.Unsorted => Problem { message: "unsorted CRAM records" }
+        cram.Error.Truncated => Problem { message: "truncated CRAM" }
+        cram.Error.Invalid => Problem { message: "invalid CRAM" }
+        cram.Error.Checksum => Problem { message: "incorrect CRAM checksum" }
+        cram.Error.Limit => Problem { message: "CRAM size limit exceeded" }
+        pileup.Error.Order => Problem { message: "unsorted alignments" }
+        pileup.Error.TooLarge => Problem { message: "region exceeds --max-region-bytes" }
+        seqair.Error.Header => Problem { message: "invalid BAM header" }
+        seqair.Error.Index => Problem { message: "invalid or mismatched BAM index" }
+        seqair.Error.InvalidRegion => Problem { message: "invalid region or index coordinate limit exceeded" }
+        seqair.Error.Unsorted => Problem { message: "unsorted BAM records" }
+        seqair.Error.Truncated => Problem { message: "truncated BAM" }
+        seqair.Error.Record => Problem { message: "invalid BAM record" }
+        seqair.Error.Cigar => Problem { message: "invalid CIGAR" }
+        seqair.Error.Auxiliary => Problem { message: "invalid BAM tag" }
+        seqair.Error.MissingIndex => Problem { message: "missing BAM index" }
+        bgzf.Error.Header | bgzf.Error.Size | bgzf.Error.Truncated | bgzf.Error.Corrupt |
+            bgzf.Error.Checksum | bgzf.Error.InvalidOffset => Problem { message: "invalid BGZF block or virtual offset" }
+    }
+    let _ = slots[current].send(.Failed(problem))
+}
+
+priv fn drain(o: Options, header: seqair.Header, index: alignments.Index, mut jobs: Plan, pending: std.sync.Channel<Job>,
+    spare: io.BufferPool, order: Lookahead, slots: [std.sync.Channel<Piece>], mut output: Output)
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { Problem } {
+    let next: u64 = 0
+    let remaining = slots.len()
+    let started = o.bed_format
+    let held: Option<Edge> = .None
+    let text = std.bytes.Bytes.new()
+    while remaining != 0 {
+        let packet = slots[next].recv() catch { _ => fail Problem { message: "worker channel closed" } }
+        match move packet {
+            .Failed(e) => fail e
+            .Data(data) => {
+                write_rows(o, mut output, mut started, data)?
+                spare.recycle(move data)
+            }
+            .Boundary(edge) => {
+                join_edges(o, header, mut held, edge, mut text)
+                write_rows(o, mut output, mut started, text)?
+            }
+            .Done => {
+                advance(order, next, remaining)
+                if !submit(o, header, index, mut jobs, pending, next)? { remaining -= 1 }
+                next = (next + 1) % slots.len()
+            }
+        }
+    }
+    assert held.is_none()
+}
+
+priv fn release(move slots: Vec<std.sync.Channel<Piece>>) {
+    for ch in move slots { ch.release() }
+}
+
+priv fn parallel(o: Options, header: seqair.Header, index: alignments.Index, mut jobs: Plan, window: u64,
+    mut output: Output)
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, cramcodecs.External } fails { std.sys.IoError, bgzf.Error, Problem } {
+    jobs.split = window > 1 && o.command == .Only && !o.mate && index is .Bam(_)
+    let span = if jobs.split && o.budget >= 2 * o.batch_size { window * 2 } else { window }
+    let pending = std.sync.Channel.new<Job>(span)
+    defer pending.release()
+    let slots = Vec.new_linear<std.sync.Channel<Piece>>()
+    defer release(move slots)
+    let active: u64 = 0
+    while active < span && submit(o, header, index, mut jobs, pending, active)? { active += 1 }
+    if active == 0 {
+        // Match serial reference validation even with an empty target set.
+        let ref = open_reference(o)?
+        close_reference(move ref)
+        return
+    }
+    // Leave room for a typical million-row base-depth job to finish
+    // while the writer drains earlier slots. A 64 MiB queue target per
+    // worker fits this case up to 32 slots within the 2 GiB ceiling.
+    // Allocation is lazy and a smaller -C takes precedence.
+    let allowance = std.num.min(67108864, 2147483648 / active)
+    let bytes = std.num.min(allowance, o.budget) * std.num.min(window, active) / active
+    let capacity = std.num.max(1, bytes / o.batch_size)
+    let order = lookahead(o, active, capacity)
+    for i in 0..active {
+        slots.push_linear(std.sync.Channel.new<Piece>(capacity))
+    }
+    let channels = slots.view_linear()
+    // Blood 0.0.19 uses its ring queue for powers of two through 4096.
+    // The cache never blocks the writer or a producer needing a buffer.
+    let retained: u64 = 1
+    while retained < capacity * active && retained < 4096 { retained *= 2 }
+    let spare = io.BufferPool.new(o.batch_size + ROW_SLACK, retained)
+    defer spare.release()
+    let failure: Option<Problem> = .None
+    scope {
+        let tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for i in 0..std.num.min(window, channels.len()) {
+            tasks.push_linear(fork { worker(o, header, index, pending, spare, order, channels) })
+        }
+        try { drain(o, header, index, mut jobs, pending, spare, order, channels, mut output)? } catch {
+            Problem { record, message } => failure = .Some(Problem { record, message })
+        }
+        // Closing every queue wakes all senders and receivers even after
+        // an output error, before this scope waits for its children.
+        pending.close()
+        for slot in channels { slot.close() }
+        // Each slot has at most one worker and one wait per job.
+        // No new job starts after the pending queue is closed.
+        for i in 0..order.gates.len() { order.gates[i].release(1) }
+        for task in move tasks { task.join_ok() }
+    }
+    if failure is .Some(problem) { fail problem }
+}
+
+// Send the two runs touching internal cuts in numeric form. The
+// ordered writer can merge them without reparsing already formatted TSV.
+// A whole tile can be a single run, including a run at depth zero.
+@derive(Copy)
+priv struct Edge {
+    priv sequence: u32
+    priv begin: u32
+    priv end: u32
+    priv depth: u64
+    priv more: bool
+}
+
+priv fn tile_rows(o: Options, job: intervals.Interval, counts: coverage.Counter, name: [u8], mut text: std.bytes.Bytes,
+    output: std.sync.Channel<Piece>, write: (mut std.bytes.Bytes) -> () fails E) fails { Problem, E } {
+    let offset = job.begin.to_u64() + o.base
+    let cursor = bstr.DecimalCursor.new()
+    counts.runs({ a, b, depth =>
+        let from_left = a == 0 && (job.tag & FROM_LEFT) != 0
+        let more = b == counts.len() && (job.tag & INTO_RIGHT) != 0
+        if from_left || more {
+            if text.len() != 0 { write(mut text)?; text.clear() }
+            let edge = Edge { sequence: job.sequence, begin: job.begin + a, end: job.begin + b, depth, more }
+            if output.send(.Boundary(edge)).is_err() { fail Problem { message: "output closed" } }
+        } else {
+            only_row(mut cursor, mut text, name, offset + a.to_u64(), offset + b.to_u64(), depth, o.bed_format)
+            if text.len() >= o.batch_size { write(mut text)?; text.clear() }
+        }
+    })?
+}
+
+priv fn edge_row(o: Options, header: seqair.Header, run: Edge, mut text: std.bytes.Bytes) {
+    let cursor = bstr.DecimalCursor.new()
+    tsv.push_field(mut text, header.name(run.sequence.to_u64()))
+    only_row(mut cursor, mut text, b"", run.begin.to_u64() + o.base, run.end.to_u64() + o.base, run.depth, o.bed_format)
+}
+
+priv fn join_edges(o: Options, header: seqair.Header, mut held: Option<Edge>, edge: Edge, mut text: std.bytes.Bytes) {
+    text.clear()
+    let next = edge
+    if held is .Some(left) {
+        assert left.sequence == edge.sequence && left.end == edge.begin
+        if left.depth == edge.depth { next.begin = left.begin }
+        else { edge_row(o, header, left, mut text) }
+    }
+    if next.more { held = .Some(next) }
+    else { edge_row(o, header, next, mut text); held = .None }
+}
+
+priv fn write_rows(o: Options, mut output: Output, mut started: bool, text: [u8])
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { Problem } {
+    if text.len() == 0 { return }
+    try {
+        if !started { send(mut output, column_names(o))?; started = true }
+        send(mut output, text)?
+    } catch {
+        std.sys.IoError { kind, path } => fail Problem { message: "$path: $kind" }
+    }
+}

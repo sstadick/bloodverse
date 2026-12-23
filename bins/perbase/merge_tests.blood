@@ -1,0 +1,14 @@
+namespace perbase
+
+test "sorted adjacent and nested intervals use the last end" {
+    provide { std.sys.Host, std.tasks.PoolTasks, cramcodecs.Builtin } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let source = dir.join("in.tsv")?
+        let dest = dir.join("out.tsv")?
+        std.sys.write_text(source, "a\t0\t10\t2\na\t1\t3\t2\na\t4\t6\t2")?
+        run(["merge-adjacent", "-n", source.clone(), "-o", dest.clone()])?
+        let text = std.sys.Fs.read_text(dest)?
+        assert text == "REF\tPOS\tEND\tDEPTH\na\t0\t3\t2\na\t4\t6\t2\n"
+    }
+}

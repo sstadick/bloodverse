@@ -1,0 +1,11 @@
+namespace bstr
+
+test "line endings" {
+    let data = "a\r\n\nb\rc\n\r"
+    let n: u64 = 0
+    let records = lines(data)
+    while records.next() is .Some(line) { n += line.len() + 10 }
+    assert n == 45
+    let it = lines_with_terminator(data)
+    if it.next() is .Some(line) { assert equal(line, "a\r\n") } else { assert false }
+}

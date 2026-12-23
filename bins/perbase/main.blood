@@ -1,0 +1,164 @@
+namespace perbase
+
+priv fn compressed(path: str) -> bool {
+    path.ends_with(".gz") || path.ends_with(".gzip") || path.ends_with(".bgz") || path.ends_with(".bgzf")
+}
+
+priv fn protect(path: str, dst: std.sys.Stat) needs { std.sys.Fs } fails { std.sys.IoError, Problem } {
+    if path.is_empty() || path == "-" { return }
+    let src = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return
+        e => fail e
+    }
+    if src.file_id().is_some() && src.file_id() == dst.file_id() {
+        fail Problem { message: "output would overwrite input" }
+    }
+}
+
+priv fn destination(o: Options, index: str) -> io.Writer needs { std.sys.Fs } fails { std.sys.IoError, Problem } {
+    let path = o.output
+    if path == "-" { return io.Writer.stdout() }
+    if path == o.input || path == o.bed || path == o.variants || path == o.reference || path == index {
+        fail Problem { message: "output would overwrite input" }
+    }
+    let reference = o.reference
+    if !reference.is_empty() && (path == "$reference.fai" || path == "$reference.gzi") {
+        fail Problem { message: "output would overwrite reference index" }
+    }
+    let stat = try std.sys.Fs.lstat(path)
+    let mode: u32 = 420
+    match stat {
+        .Ok(dst) => {
+            if dst.kind != .File { fail Problem { message: "output must be a regular file or -" } }
+            protect(o.input, dst)?
+            protect(index, dst)?
+            protect(o.bed, dst)?
+            protect(o.variants, dst)?
+            protect(o.reference, dst)?
+            if !reference.is_empty() {
+                protect("$reference.fai", dst)?
+                protect("$reference.gzi", dst)?
+            }
+            mode = dst.mode.to_u32() & 511
+        }
+        .Err(e) => if !(e.kind is .NotFound) { fail e }
+    }
+    io.Writer.atomic(path, mode)?
+}
+
+priv fn stream(opts: Options, move source: io.Reader, write: [u8] -> () fails E)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Problem, tsv.Error, bgzf.Error, E } {
+    if compressed(opts.input) {
+        let raw = bgzf.Reader.new(move source)
+        let input = tsv.Reader.new(move raw)
+        defer input.into_source().close_quiet()
+        merge(mut input, opts.no_header, { mut r, n => let _ = r.peek(n)? }, write)?
+    } else {
+        let input = tsv.Reader.new(move source)
+        defer input.close_quiet()
+        merge(mut input, opts.no_header, { mut r, n => let _ = r.peek(n)? }, write)?
+    }
+}
+
+priv fn needs_qualities(o: Options) -> bool {
+    o.baseq != 0 || (o.mate && (o.strategy.priority == .BaseMap || o.strategy.priority == .MapBase))
+}
+
+priv fn fields(o: Options) -> cram.Fields {
+    if o.command == .Base {
+        if !needs_qualities(o) { return .Sequence }
+        return .Bases
+    }
+    if o.mate { .NamedSpans } else { .Spans }
+}
+
+priv fn open_output(o: Options, path: str) -> Output needs { std.sys.Fs, std.tasks.Tasks }
+    fails { std.sys.IoError, Problem } {
+    let raw = destination(o, path)?
+    let output: Output = if o.bgzip {
+        let w = bgzf.Writer.parallel(move raw, o.level, o.workers) catch {
+            _ => fail Problem { message: "invalid compression level" }
+        }
+        .Compressed(w)
+    } else { .Plain(raw) }
+    move output
+}
+
+priv fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, cramcodecs.External }
+    fails { std.sys.IoError, Problem, tsv.Error, bgzf.Error, opts.Error, seqair.Error, cram.Error, pileup.Error, regions.Error } {
+    let o = parse(args)?
+    if !o.help.is_empty() { std.sys.Stdio.write_out(o.help)?; std.sys.Stdio.write_out("\n")?; return }
+    if o.command == .Merge {
+        let output = open_output(o, "")?
+        try {
+            let source = if o.input == "-" { io.Reader.stdin() } else { io.Reader.open(o.input)? }
+            stream(o, move source, { data => send(mut output, data)? })?
+        } catch { e => { abort(move output); fail e } }
+        close(move output)?
+        return
+    }
+    let threads = thread_count(o)
+    // Perbase defines BED/variant window boundaries in terms of
+    // threads minus two. The writer needs just one slot for plain TSV.
+    let logical = std.num.max(threads, 3) - 2
+    let workers = if o.bgzip { logical } else { std.num.max(2, threads) - 1 }
+    let (header, reader) = alignments.Records.open(o.input, o.reference, fields(o))?
+    defer reader.close_quiet()
+    let path = reader.index_path(o.input)?
+    let index = reader.read_index(header, path)?
+    let jobs = plan(o, header, logical)?
+    let window = std.num.max(1, std.num.min(o.budget, io.BUFFER_SIZE) * workers / io.BUFFER_SIZE)
+    let output = open_output(o, path)?
+    try {
+        let async_file = !o.bgzip && o.output != "-" && o.budget >= io.BUFFER_SIZE && std.tasks.Tasks.width() > 1
+        if window > 1 || async_file { parallel(o, header, index, mut jobs, window, mut output)? }
+        else { serial(o, header, mut reader, index, mut jobs, { mut data => send(mut output, data)? })? }
+    } catch { e => { abort(move output); fail e } }
+    close(move output)?
+}
+
+priv fn report(message: str, record: u64) -> u8 needs { std.sys.Stdio } {
+    if record == 0 { std.sys.Stdio.eprintln("blood-perbase: $message") }
+    else { std.sys.Stdio.eprintln("blood-perbase: record $record: $message") }
+    1
+}
+
+/// Calculate indexed BAM or CRAM depth or merge sorted TSV intervals.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, cramextras.Native, cramextras.System } {
+        try { run(std.os.args())?; 0 } catch {
+            Problem { message, record } => report(message, record)
+            opts.Error { message } => report(message, 0)
+            tsv.Error { message, record } => report(message, record)
+            regions.Error { message, record } => report(message, record)
+            cram.Error.Unsupported => report("unsupported CRAM version or encoding", 0)
+            cram.Error.Reference => report("missing or mismatched CRAM reference, supply an indexed FASTA with -r", 0)
+            cram.Error.Index => report("invalid or mismatched CRAI", 0)
+            cram.Error.MissingIndex => report("expected a CRAI index for CRAM", 0)
+            cram.Error.InvalidRegion => report("invalid CRAM region", 0)
+            cram.Error.Unsorted => report("unsorted CRAM records", 0)
+            cram.Error.Truncated => report("truncated CRAM", 0)
+            cram.Error.Invalid => report("invalid CRAM", 0)
+            cram.Error.Checksum => report("incorrect CRAM checksum", 0)
+            cram.Error.Limit => report("CRAM size limit exceeded", 0)
+            pileup.Error.Order => report("unsorted alignments", 0)
+            pileup.Error.TooLarge => report("region exceeds --max-region-bytes", 0)
+            seqair.Error.Header => report("invalid BAM header", 0)
+            seqair.Error.Index => report("invalid or mismatched BAM index", 0)
+            seqair.Error.MissingIndex => report("expected an indexed BAM with a BAI or CSI file", 0)
+            seqair.Error.InvalidRegion => report("invalid region or index coordinate limit exceeded", 0)
+            seqair.Error.Unsorted => report("unsorted BAM records", 0)
+            seqair.Error.Truncated => report("truncated BAM", 0)
+            seqair.Error.Record => report("invalid BAM record", 0)
+            seqair.Error.Cigar => report("invalid CIGAR", 0)
+            seqair.Error.Auxiliary => report("invalid BAM tag", 0)
+            bgzf.Error.Header => report("expected BGZF input", 0)
+            bgzf.Error.Size => report("invalid BGZF block length", 0)
+            bgzf.Error.Truncated => report("truncated BGZF block", 0)
+            bgzf.Error.Corrupt => report("invalid DEFLATE data", 0)
+            bgzf.Error.Checksum => report("BGZF checksum mismatch", 0)
+            bgzf.Error.InvalidOffset => report("invalid BGZF offset", 0)
+            std.sys.IoError { kind, path } => report("$path: $kind", 0)
+        }
+    }
+}

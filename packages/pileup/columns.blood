@@ -1,0 +1,142 @@
+namespace pileup
+
+/// How an alignment contributes to a position on the reference.
+@derive(Copy, Eq)
+pub enum Op { Base, Deletion, RefSkip }
+
+/// Contribution to a column. The read index identifies the source in
+/// Store. Absent bases have qpos -1, base N and quality 255. A nonzero
+/// indel is the length of a following insertion or negated deletion.
+@derive(Copy)
+pub struct Entry {
+    pub read: u32
+    pub qpos: i32 = -1
+    pub base: u8 = 'N'
+    pub quality: u8 = 255
+    pub op: Op = .Base
+    pub indel: i64 = 0
+}
+
+@derive(Copy)
+priv struct Cursor {
+    priv read: u32
+    priv index: u32
+    priv cigar_end: u32
+    priv start: u32
+    priv stop: u32
+    priv end: u32
+    priv query: u64 = 0
+    priv code: u32 = 0
+    priv packed: u32
+    priv quality: u32
+    priv length: u32
+}
+
+/// Working memory for overlapping reads and the current column.
+pub struct Scratch {
+    priv active: Vec<Cursor>
+    priv entries: Vec<Entry>
+}
+
+/// Create empty working memory. Reuse across calls and references.
+pub fn Scratch.new() -> Scratch { Scratch { active: [], entries: [] } }
+
+// Each operation is decoded only when crossing its boundary. A clipped
+// query can start arbitrarily far inside an alignment.
+priv fn advance(words: [u32], mut c: Cursor, pos: u32) {
+    while c.index < c.cigar_end {
+        let word = words[c.index.to_u64()]
+        let code = word & 15
+        let n = word >> 4
+        if code == 0 || code == 2 || code == 3 || code == 7 || code == 8 {
+            c.stop = c.start + n
+            if pos < c.stop { c.code = code; return }
+            c.start = c.stop
+        }
+        if code == 0 || code == 1 || code == 4 || code == 7 || code == 8 { c.query += n.to_u64() }
+        c.index += 1
+    }
+}
+
+priv fn following(words: [u32], c: Cursor) -> i64 {
+    let insertion: i64 = 0
+    for i in c.index.to_u64() + 1..c.cigar_end.to_u64() {
+        let w = words[i]
+        let n = (w >> 4).to_i64()
+        match w & 15 {
+            6 => continue
+            1 => insertion += n
+            2 => return if insertion == 0 { -n } else { insertion }
+            _ => break
+        }
+    }
+    insertion
+}
+
+@inline
+priv fn contribution(s: Store, mut c: Cursor, pos: u32) -> Entry {
+    if pos >= c.stop { advance(s.cigars, mut c, pos) }
+    let e = Entry { read: c.read }
+    if c.code == 2 { e.op = .Deletion }
+    else if c.code == 3 { e.op = .RefSkip }
+    else if c.length != 0 {
+        let q = c.query + (pos - c.start).to_u64()
+        e.qpos = q.to_i32()
+        let pair = s.bases[c.packed.to_u64() + (q >> 1)]
+        let code = if (q & 1) == 0 { pair >> 4 } else { pair & 15 }
+        e.base = b"=ACMGRSVTWYHKDBN"[code.to_u64()]
+        if s.keep_qualities { e.quality = s.qualities[c.quality.to_u64() + q] }
+    }
+    if pos + 1 == c.stop && c.index + 1 < c.cigar_end { e.indel = following(s.cigars, c) }
+    e
+}
+
+/// Visit each covered position in [begin, end) with a borrowed slice
+/// of contributions in record order. Uncovered spans are skipped in
+/// constant time. A new call starts a fresh traversal, even after errors.
+pub fn Store.columns(s: Store, begin: u32, end: u32, mut scratch: Scratch,
+    visit: (u32, [Entry]) -> () fails E) fails E {
+    let pos = begin
+    let next: u64 = 0
+    let expires = end
+    scratch.active.clear()
+    while pos < end {
+        if pos >= expires {
+            expires = end
+            let kept: u64 = 0
+            for i in 0..scratch.active.len() {
+                let c = scratch.active[i]
+                if c.end > pos {
+                    if kept != i { scratch.active[kept] = c }
+                    kept += 1
+                    expires = std.num.min(expires, c.end)
+                }
+            }
+            scratch.active.truncate(kept)
+        }
+        if scratch.active.len() == 0 {
+            if next == s.len() { break }
+            pos = std.num.max(pos, s.reads[next].start)
+            if pos >= end { break }
+        }
+        while next < s.len() && s.reads[next].start <= pos {
+            let r = s.reads[next]
+            if !r.excluded && r.end > pos {
+                scratch.active.push(Cursor {
+                    read: next.to_u32(), index: r.cigar, cigar_end: r.cigar_end,
+                    start: r.start, stop: r.start, end: r.end, packed: r.packed,
+                    quality: r.quality, length: r.seq_len
+                })
+                expires = std.num.min(expires, r.end)
+            }
+            next += 1
+        }
+        if scratch.active.len() == 0 { continue }
+        scratch.entries.clear()
+        for c in mut scratch.active {
+            scratch.entries.push(contribution(s, mut c, pos))
+        }
+        visit(pos, scratch.entries)?
+        pos += 1
+    }
+}

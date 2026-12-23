@@ -1,0 +1,139 @@
+namespace pileup
+
+// The pending array overestimates the number of occupied slots. Below
+// the limit no read can be rejected, so expired ends can stay until the
+// next scan. Zero threshold selects the exact min-heap instead.
+priv struct Ends {
+    priv pending: Vec<u32>
+    priv live: std.BinaryHeap<std.Reverse<u32>>
+    priv threshold: u64 = 0
+    priv previous: u32 = std.u32.MAX
+}
+
+priv fn end_buffer() -> Ends {
+    Ends { pending: [], live: std.BinaryHeap.new<std.Reverse<u32>>() }
+}
+
+priv fn reset_ends(mut e: Ends, limit: u64) {
+    e.previous = std.u32.MAX
+    e.pending.clear()
+    e.live.clear()
+    e.threshold = std.num.min(4096u64, limit)
+}
+
+// Ends equal to this start still occupy a slot. Reclaim at least one
+// quarter of the buffer, double its size, or switch to a heap for the
+// remaining starts. This bounds the cost of repeated dense overlaps.
+priv fn compact(mut e: Ends, start: u32, limit: u64) {
+    let n: u64 = 0
+    for i in 0..e.pending.len() {
+        let x = e.pending[i]
+        if x >= start {
+            e.pending[n] = x
+            n += 1
+        }
+    }
+    e.pending.truncate(n)
+    // Grow earlier when we can, to leave room for a full batch.
+    if 2 * n <= e.threshold { return }
+    if e.threshold < limit && e.threshold < 65536 {
+        e.threshold = std.num.min(limit, e.threshold * 2)
+        return
+    }
+    if 4 * n <= 3 * e.threshold { return }
+    for x in e.pending { e.live.push(std.Reverse.new(x)) }
+    e.pending.clear()
+    e.threshold = 0
+}
+
+// The cursor advances for the first read at each new position even
+// when the heap already holds the requested number of reads.
+@inline
+priv fn push_live(mut live: std.BinaryHeap<std.Reverse<u32>>, start: u32, end: u32) {
+    if live.peek_cloned() is .Some(first) {
+        if first.value < start {
+            // Reuse one expired slot before removing any others.
+            let _ = live.replace_top(std.Reverse.new(end))
+            while live.peek_cloned() is .Some(top) {
+                if top.value >= start { break }
+                let _ = live.pop()
+            }
+            return
+        }
+    }
+    live.push(std.Reverse.new(end))
+}
+
+@inline(always)
+priv fn accept(mut e: Ends, tid: i32, start: u32, end: u32, cap: u64) -> bool {
+    let same = e.previous == start || (e.previous == std.u32.MAX && tid == 0 && start == 0)
+    if e.threshold != 0 && e.pending.len() == e.threshold { compact(mut e, start, cap) }
+    if e.threshold != 0 {
+        if end != start || !same { e.pending.push(end) }
+    } else if same {
+        if e.live.len() >= cap { return false }
+        if end != start { e.live.push(std.Reverse.new(end)) }
+    } else {
+        push_live(mut e.live, start, end)
+    }
+    e.previous = start
+    true
+}
+
+/// Apply the HTS pileup depth limit to whole reads in input order.
+/// The first alignment at a new start normally bypasses the limit, so
+/// a column can exceed it. Returns the number of excluded reads. Call
+/// again to recompute with a different limit or after appending records.
+pub fn Store.admit(mut s: Store, limit: u32) -> u64 {
+    let cap = std.num.min(limit, 2147483647u32).to_u64()
+    if s.len() <= cap && !s.restricted { return 0 }
+    reset_ends(mut s.ends, cap)
+    let rejected: u64 = 0
+    for i in 0..s.len() {
+        let r = s.reads[i]
+        let skip = !accept(mut s.ends, s.tid, r.start, r.end, cap)
+        s.reads[i].excluded = skip
+        if skip { rejected += 1 }
+    }
+    s.restricted = rejected != 0
+    rejected
+}
+
+/// True if a retained record is eligible for column traversal.
+pub fn Store.admitted(s: Store, i: u64) -> bool { !s.reads[i].excluded }
+
+// State valid across all pages and batches of one region. Count the
+// logical payload even for reads rejected by the depth limit.
+priv struct Admission {
+    priv tid: i32 = -1
+    priv last: u32 = 0
+    priv limit: u64
+    priv budget: u64
+    priv remaining: u64 = 0
+    priv ends: Ends
+}
+
+priv fn admission(limit: u32, max_bytes: u32) -> Admission {
+    Admission { limit: std.num.min(limit, 2147483647u32).to_u64(), budget: max_bytes.to_u64(), ends: end_buffer() }
+}
+
+priv fn restart(mut a: Admission) {
+    a.tid = -1
+    a.last = 0
+    a.remaining = a.budget
+    reset_ends(mut a.ends, a.limit)
+}
+
+@inline
+priv fn consider(mut a: Admission, rec: seqair.Record, begin: u32, end: u32) -> bool fails { Error } {
+    if rec.pos < 0 || rec.tid < 0 || (rec.flags & 4) != 0 { return false }
+    let pos = rec.pos.to_u32()
+    if a.tid != -1 && (rec.tid != a.tid || pos < a.last) { fail Error.Order }
+    a.tid = rec.tid
+    a.last = pos
+    if pos >= end || rec.end <= begin || begin == end { return false }
+    let bytes = payload(rec)
+    if bytes > a.remaining { fail Error.TooLarge }
+    a.remaining -= bytes
+    accept(mut a.ends, rec.tid, pos, pos + rec.reference_len, a.limit)
+}

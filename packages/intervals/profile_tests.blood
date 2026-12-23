@@ -1,0 +1,59 @@
+namespace intervals
+
+@budget(max_heap_allocs: 0)
+priv fn check_profile(p: Profile, index: Index, begin: u32, end: u32) {
+    assert p.coverage(begin, end) == index.coverage(0, begin, end)
+    let depth = if begin == std.u32.MAX { 0u64 } else { index.coverage(0, begin, begin + 1).count }
+    assert p.depth(begin) == depth
+}
+
+test "profile and overlap queries agree on dense changes, duplicates and large gaps" {
+    let random = std.rand.seeded(8141)
+    let builder = ProfileBuilder.new()
+    let rows: Vec<Interval> = []
+    for i in 0..4096 {
+        let start = if i % 8 == 0 { random.below(4294967296).to_u32() } else { random.below(3000).to_u32() }
+        let n = random.below(192).to_u32()
+        let end = start + std.num.min(std.u32.MAX - start, n)
+        builder.add(start, end)?
+        rows.push(Interval { sequence: 0, begin: start, end })
+        if i % 4 == 0 {
+            builder.add(start, end)?
+            rows.push(Interval { sequence: 0, begin: start, end })
+        }
+    }
+    let p = builder.build()
+    let index = Index.build(move rows)
+    for i in 0..1024 {
+        let begin = random.below(3200).to_u32()
+        let end = begin + random.below(300).to_u32()
+        check_profile(p, index, begin, end)
+        check_profile(p, index, random.below(4294967296).to_u32(), random.below(4294967296).to_u32())
+    }
+    check_profile(p, index, 0, std.u32.MAX)
+    check_profile(p, index, std.u32.MAX, std.u32.MAX)
+}
+
+test "profile counts starts before the end and stops at or before the beginning" {
+    let empty = ProfileBuilder.new().build()
+    assert empty.coverage(0, 1234) == Coverage {}
+    assert empty.depth(std.u32.MAX) == 0
+    let b = ProfileBuilder.new()
+    b.add(20, 10)?
+    b.add(22, 22)?
+    b.add(1, 5)?
+    b.add(5, 8)?
+    b.add(5, 8)?
+    b.add(13, std.u32.MAX)?
+    let p = b.build()
+    assert p.depth(0) == 0 && p.depth(4) == 1 && p.depth(5) == 2
+    assert p.depth(8) == 0 && p.depth(std.u32.MAX - 1) == 1 && p.depth(std.u32.MAX) == 0
+    assert p.coverage(0, 5) == Coverage { count: 1, bases: 4 }
+    assert p.coverage(5, 8) == Coverage { count: 2, bases: 3 }
+    assert p.coverage(8, 13) == Coverage {}
+    assert p.coverage(14, 14) == Coverage {}
+    assert p.coverage(1, std.u32.MAX) == Coverage { count: 4, bases: std.u32.MAX - 6 }
+    let full = ProfileBuilder.new()
+    full.add(0, std.u32.MAX)?
+    assert full.build().coverage(0, std.u32.MAX) == Coverage { count: 1, bases: std.u32.MAX }
+}

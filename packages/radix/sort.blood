@@ -1,0 +1,102 @@
+namespace radix
+
+@derive(Copy)
+priv struct Rank { priv key: u64, priv at: u64 }
+
+/// Reusable stable sort storage. At most two key/index pairs per item.
+/// No element values or references to them survive the call.
+pub struct Scratch {
+    priv ranks: Vec<Rank>
+    priv temp: Vec<Rank>
+}
+
+/// Empty scratch that grows on the first unsorted input over 32 items.
+pub fn Scratch.new() -> Scratch { Scratch { ranks: [], temp: [] } }
+
+/// Stable in-place insertion sort by ascending unsigned key.
+pub fn insertion_sort<T>(mut items: [T], key: T -> u64) {
+    if items.len() < 2 { return }
+    for i in 1..items.len() {
+        let k = key(items[i])
+        let j = i
+        while j > 0 && key(items[j - 1]) > k {
+            std.slice.swap(mut items, j, j - 1)
+            j -= 1
+        }
+    }
+}
+
+// Place a stable digit at a time. Only key/index pairs move between
+// passes. Large values stay in place until the final permutation.
+@overflow(wrap)
+priv fn scatter(src: [Rank], mut dst: [Rank], shift: u64) {
+    let counts: [u64; 256] = [0; 256]
+    for item in src { counts[(item.key >> shift) & 255] += 1 }
+    let at: u64 = 0
+    for i in 0..256 {
+        let n = counts[i]
+        counts[i] = at
+        at += n
+    }
+    for item in src {
+        let digit = (item.key >> shift) & 255
+        dst[counts[digit]] = item
+        counts[digit] += 1
+    }
+}
+
+priv fn permute<T>(mut items: [T], mut ranks: [Rank]) {
+    for i in 0..items.len() {
+        let j = i
+        while ranks[j].at != i {
+            let src = ranks[j].at
+            ranks[j].at = j
+            std.slice.swap(mut items, j, src)
+            j = src
+        }
+        ranks[j].at = j
+    }
+}
+
+/// Stable ascending sort by a pure u64 key. Already ordered input and
+/// small slices never grow the reusable scratch buffers.
+pub fn Scratch.sort_by<T>(mut s: Scratch, mut items: [T], key: T -> u64) {
+    let n = items.len()
+    if n <= 32 { insertion_sort(mut items, key); return }
+    let sorted: u64 = 1
+    while sorted < n && key(items[sorted - 1]) <= key(items[sorted]) { sorted += 1 }
+    if sorted == n { return }
+    s.ranks.clear()
+    s.ranks.reserve(n)
+    let first = key(items[0])
+    let variation: u64 = 0
+    for i in 0..n {
+        let k = key(items[i])
+        variation = variation | (first ^ k)
+        s.ranks.push(Rank { key: k, at: i })
+    }
+    if s.temp.len() < n {
+        let at = s.temp.len()
+        s.temp.reserve(n - at)
+        s.temp.items.copy_from_slice(at, s.ranks.view_of(), at, n - at)
+    }
+    let a = s.ranks.slice_mut(0, n)
+    let b = s.temp.slice_mut(0, n)
+    let swapped = false
+    while variation != 0 {
+        let shift = variation.trailing_zeros() & ~7u64
+        if swapped { scatter(b, mut a, shift) }
+        else { scatter(a, mut b, shift) }
+        variation = variation & ~(255u64 << shift)
+        swapped = !swapped
+    }
+    if swapped { permute(mut items, mut b) }
+    else { permute(mut items, mut a) }
+}
+
+/// Stable ascending sort by a pure u64 key. Flip the sign bit on
+/// two's-complement signed integer keys to sort them in signed order.
+pub fn sort_by<T>(mut items: [T], key: T -> u64) {
+    let s = Scratch.new()
+    s.sort_by(mut items, key)
+}

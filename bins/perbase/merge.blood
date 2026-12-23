@@ -1,0 +1,160 @@
+namespace perbase
+
+priv struct Problem {
+    priv message: str
+    priv record: u64 = 0
+}
+
+priv const MISSING: u64 = std.u64.MAX
+
+@derive(Copy)
+priv struct Columns {
+    priv name: u64 = 0
+    priv pos: u64 = 1
+    priv end: u64 = 2
+    priv depth: u64 = 3
+}
+
+priv fn header(row: tsv.Row) -> Columns fails { Problem } {
+    let slots = [MISSING; 4]
+    for i in 0..row.len() {
+        let field = row.field(i)
+        let slot: u64 = if bstr.equal(field, "REF") || bstr.equal(field, "chrom") { 0 }
+            else if bstr.equal(field, "POS") || bstr.equal(field, "chromStart") { 1 }
+            else if bstr.equal(field, "END") || bstr.equal(field, "chromEnd") { 2 }
+            else if bstr.equal(field, "DEPTH") || bstr.equal(field, "COV") { 3 }
+            else { continue }
+        if slots[slot] != MISSING { fail Problem { record: row.number, message: "duplicate header field" } }
+        slots[slot] = i
+    }
+    if slots[0] == MISSING || slots[1] == MISSING || slots[3] == MISSING {
+        fail Problem { record: row.number, message: "expected REF, POS and DEPTH columns" }
+    }
+    Columns { name: slots[0], pos: slots[1], end: slots[2], depth: slots[3] }
+}
+
+@inline(always)
+priv fn number(field: [u8], record: u64) -> u64 fails { Problem } {
+    bstr.parse_u64(field) catch {
+        std.Malformed { .. } => fail Problem { record, message: "expected an unsigned integer" }
+        std.Overflow { .. } => fail Problem { record, message: "integer overflow" }
+    }
+}
+
+// Keep the raw reference for comparisons and its escaped spelling for
+// output. A long run of depth changes can reuse both without rescanning.
+priv struct Run {
+    priv name: std.bytes.Bytes
+    priv quoted: std.bytes.Bytes
+    priv pos: u64 = 0
+    priv end: u64 = 0
+    priv depth: u64 = 0
+    priv active: bool = false
+    // Unchanged records live at this offset in the output batch.
+    // If a later row merges, replace that tail before flushing.
+    priv run_start: u64 = 0
+    priv needs_format: bool = false
+}
+
+// Most rows in an already merged file can be copied as one span.
+// Parse every number first. Only leading zeros, a leading plus and
+// a missing end require decimal formatting on a plain four-field row.
+@inline(always)
+priv fn canonical(digits: [u8]) -> bool {
+    digits.len() != 0 && digits[0] != '+' && (digits[0] != '0' || digits.len() == 1)
+}
+
+@inline(always)
+priv fn finish_run(run: Run, mut out: std.bytes.Bytes) {
+    if !run.needs_format { return }
+    out.truncate(run.run_start)
+    out.push_bytes(run.quoted)
+    tsv.tab_u64(mut out, run.pos)
+    tsv.tab_u64(mut out, run.end)
+    tsv.end_row_u64(mut out, run.depth)
+}
+
+@inline(always)
+priv fn add(mut run: Run, row: tsv.Row, cols: Columns, simple: bool, mut out: std.bytes.Bytes, write: [u8] -> () fails E)
+    fails { Problem, E } {
+    let name = row.field(cols.name)
+    let start = row.field(cols.pos)
+    let pos = number(start, row.number)?
+    let amount = row.field(cols.depth)
+    let depth = number(amount, row.number)?
+    let end: u64 = 0
+    let stop = if cols.end == MISSING { b"" } else { row.field(cols.end) }
+    if stop.len() == 0 {
+        if pos == std.u64.MAX { fail Problem { record: row.number, message: "POS + 1 overflows" } }
+        end = pos + 1
+    } else {
+        end = number(stop, row.number)?
+    }
+    // For short reference names the compact equality check won in
+    // the complete merge loop. Longer byte searches have different costs.
+    let same = run.active && std.bytes.eq(run.name, name)
+    if same && run.depth == depth && run.end >= pos {
+        // Match Perbase even when a nested interval shortens the current run.
+        run.end = end
+        run.needs_format = true
+        return
+    }
+    if run.active {
+        finish_run(run, mut out)
+        if out.len() >= io.BUFFER_SIZE { write(out)?; out.clear() }
+    } else { out.push_str("REF\tPOS\tEND\tDEPTH\n") }
+    if !same {
+        run.name.clear()
+        run.name.push_bytes(name)
+        run.quoted.clear()
+        tsv.push_field(mut run.quoted, name)
+    }
+    run.pos = pos
+    run.end = end
+    run.depth = depth
+    run.active = true
+    run.run_start = out.len()
+    run.needs_format = true
+    if simple && canonical(start) && canonical(stop) && canonical(amount) {
+        run.needs_format = !row.push_plain(mut out)
+    }
+}
+
+priv fn merge<S: ?Discard + io.BufRead>(
+    mut input: tsv.Reader<S>, no_header: bool,
+    request: (mut S, u64) -> () fails E, write: [u8] -> () fails E
+) fails { E, tsv.Error, Problem } {
+    let run = Run { name: std.bytes.Bytes.new(), quoted: std.bytes.Bytes.new() }
+    let out = std.bytes.Bytes.with_capacity(io.BUFFER_SIZE + 128)
+    merge_rows(mut input, no_header, mut run, mut out, request, write)?
+    finish_run(run, mut out)
+    write(out)?
+}
+
+priv fn merge_rows<S: ?Discard + io.BufRead>(
+    mut input: tsv.Reader<S>, no_header: bool, mut run: Run, mut out: std.bytes.Bytes,
+    request: (mut S, u64) -> () fails E, write: [u8] -> () fails E
+) fails { E, tsv.Error, Problem } {
+    let cols = Columns {}
+    let width: u64 = 0
+    let simple = false
+    input.visit_with(request, { row =>
+        if !row.is_utf8() { fail Problem { record: row.number, message: "invalid UTF-8" } }
+        if width == 0 {
+            width = row.len()
+            if !no_header { cols = header(row)? }
+            simple = width == 4 && cols.name == 0 && cols.pos == 1 && cols.end == 2 && cols.depth == 3
+            if !no_header { return }
+            if width < 4 { fail Problem { record: row.number, message: "expected REF, POS, END, DEPTH" } }
+        } else if row.len() != width {
+            fail Problem { record: row.number, message: "inconsistent field count" }
+        }
+        // Literal column numbers keep the common layout independent of
+        // the header mapping while sharing validation and run handling.
+        if simple {
+            add(mut run, row, Columns {}, true, mut out, write)?
+        } else {
+            add(mut run, row, cols, false, mut out, write)?
+        }
+    })?
+}

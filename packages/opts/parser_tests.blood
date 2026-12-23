@@ -1,0 +1,43 @@
+namespace opts
+
+priv fn sample() -> Parser {
+    Parser.new([
+        Spec { name: "alpha", short: 'a' },
+        Spec { name: "beta", short: 'b' },
+        Spec { name: "count", short: 'c', value: true },
+        Spec { name: "file", value: true }
+    ])
+}
+
+test "clustered switches, attached arguments, long names and positional dashes" {
+    let p = sample()
+    let args: [str; 8] = ["-", "-abc=12", "λ", "--file=-x", "--alpha", "--", "-d", "--"]
+    let names: [str; 9] = ["", "alpha", "beta", "count", "", "file", "alpha", "", ""]
+    let values: [str; 9] = ["-", "", "", "12", "λ", "-x", "", "-d", "--"]
+    for i in 0..9 {
+        if p.next(args)? is .Some(item) {
+            assert item.name == names[i] && item.value == values[i]
+        } else { assert false }
+    }
+    assert p.next(args)?.is_none() && p.next(args)?.is_none()
+    let second = sample()
+    let more: [str; 3] = ["-c18", "--file", "-"]
+    if second.next(more)? is .Some(item) { assert item.value == "18" } else { assert false }
+    if second.next(more)? is .Some(item) { assert item.value == "-" } else { assert false }
+}
+
+priv fn parse_all(args: [str]) fails { Error } {
+    let p = sample()
+    while p.next(args)? is .Some(_) {}
+}
+
+test "invalid spellings, duplicate or missing values and malformed short groups" {
+    for word in ["--alpha=", "--α", "-λ", "-aλ", "--unknown", "--count", "-c=", "-b=1", "--=bad"] {
+        let args = [word.clone()]
+        let failure = try parse_all(args)
+        assert failure is .Err(_)
+    }
+    let duplicate = try parse_all(["-c1", "--count", "2"])
+    let missing = try parse_all(["-c", "-a"])
+    assert duplicate is .Err(_) && missing is .Err(_)
+}

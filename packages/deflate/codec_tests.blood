@@ -1,0 +1,81 @@
+namespace deflate
+
+test "independent streams append and decode within a hard limit" {
+    let data = std.bytes.Bytes.new()
+    let random = std.rand.seeded(735)
+    for i in 0..131071 { data.push_byte(random.below(256).to_u8()) }
+    let d = Decompressor.new()
+    for level in [0u8, 1, 2, 6, 9] {
+        let c = Compressor.new(level)?
+        for format in [Format.Raw, Format.Zlib, Format.Gzip] {
+            let buf: Vec<u8> = [255]
+            let out: Vec<u8> = [255]
+            for n in [0u64, 1, 5, 63, 65535, 65536, 131071] {
+                buf.truncate(1)
+                out.truncate(1)
+                let s = data.view_range(0, n)
+                let len = c.compress(format, s, mut buf)
+                assert len == buf.len() - 1 && len <= bound(format, n)
+                let input = buf.view_of()[1..]
+                if n > 0 {
+                    let bad = try d.decompress(format, input, n - 1, mut out)
+                    assert bad is .Err(_)
+                    assert out.len() == 1 && out[0] == 255
+                }
+                assert d.decompress(format, input, n, mut out)? == n
+                assert std.bytes.eq(out.view_of()[1..], s)
+            }
+        }
+    }
+    assert crc32(crc32(0, "1234"), "56789") == 0xcbf43926
+    assert adler32(adler32(1, "Wiki"), "pedia") == 0x11e60398
+}
+
+test "reused decoder rolls back on junk, checksum errors and concatenation limits" {
+    let invalid = try Compressor.new(10)
+    assert invalid is .Err(Error.InvalidLevel)
+    let c = Compressor.new(3)?
+    let d = Decompressor.new()
+    let out: Vec<u8> = [42]
+    let buf: Vec<u8> = []
+    for format in [Format.Raw, Format.Zlib] {
+        buf.clear()
+        let _ = c.compress(format, "abc", mut buf)
+        buf.push(0)
+        let bad = try d.decompress(format, buf, 64, mut out)
+        assert bad is .Err(Error.Trailing)
+        assert out.len() == 1 && out[0] == 42
+    }
+    buf.clear()
+    let _ = c.compress(.Gzip, "abc", mut buf)
+    let _ = c.compress(.Gzip, "xyz", mut buf)
+    let limited = try d.decompress(.Gzip, buf, 5, mut out)
+    assert limited is .Err(Error.OutputTooLarge)
+    assert out.len() == 1
+    assert d.decompress(.Gzip, buf, 6, mut out)? == 6
+    assert std.bytes.eq(out, "*abcxyz")
+    let crc = buf.len() - 8
+    buf[crc] = buf[crc] ^ 1
+    let bad = try d.decompress(.Gzip, buf, 6, mut out)
+    assert bad is .Err(Error.ChecksumMismatch)
+    assert std.bytes.eq(out, "*abcxyz")
+}
+
+test "inflate size hints preserve the output limit and the existing prefix" {
+    let bytes: Vec<u8> = []
+    for i in 0..6000 { bytes.push_bytes("abcde12345") }
+    let encoder = Compressor.new(2)?
+    let decoder = Decompressor.new()
+    for format in [Format.Raw, Format.Zlib] {
+        let src: Vec<u8> = []
+        assert encoder.compress(format, bytes, mut src) < bytes.len()
+        for hint in [0u64, 1, 4096, 60000, std.u64.MAX] {
+            let out: Vec<u8> = [7, 6]
+            let short = try decoder.decompress(format, src, bytes.len() - 1, mut out, hint)
+            assert short is .Err(Error.OutputTooLarge)
+            assert out.len() == 2 && out[0] == 7 && out[1] == 6
+            assert decoder.decompress(format, src, bytes.len(), mut out, hint)? == bytes.len()
+            assert out[0] == 7 && out[1] == 6 && std.bytes.eq(out.view_of()[2..], bytes)
+        }
+    }
+}

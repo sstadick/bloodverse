@@ -1,0 +1,105 @@
+namespace seqair
+
+test "indexed visitor handles split length, spanning records, CG, resume and callback errors" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("indexed.bam")?
+        let w = bgzf.Writer.create(path, 2)?
+        try {
+            w.write(test_header())?
+            for pos in [0u32, 2, 4, 11, 31, 48, 71000] {
+                let rec = if pos == 11 { long_record() } else { sample() }
+                rec.put_u32_le(4, pos)
+                let length: Vec<u8> = []
+                length.push_u32_le(rec.len().to_u32())
+                if pos == 11 {
+                    w.write(length.view_of()[..2])?
+                    w.flush()?
+                    w.write(length.view_of()[2..])?
+                } else { w.write(length)? }
+                w.write(rec)?
+            }
+        } catch { e => { w.abort(); fail e } }
+        w.close()?
+        for csi in [false, true] {
+            let r = Reader.open(path)?
+            let data: Vec<u8> = []
+            r.build_index(csi, mut data) catch { e => { r.close_quiet(); fail e } }
+            let (h, records) = r.into_parts()
+            defer records.close_quiet()
+            let index = parse_index(data)?
+            let cursor = Cursor.new()
+            assert index.may_overlap(0, 5, 50) && !index.may_overlap(0, 5, 5)
+            assert index.may_overlap(2, 0, 1)
+            records.fetch(index, mut cursor, 0, 5, 50)?
+            if records.next_in(mut cursor)? is .Some(rec) { assert rec.pos == 2 }
+            else { assert false }
+            let got: Vec<i32> = []
+            records.visit_in(mut cursor, { rec =>
+                got.push(rec.pos)
+                if rec.pos == 11 { assert rec.cigar_len == 65536 && rec.cigar(65535) == 16 }
+            })?
+            assert got.len() == 4 && got[0] == 4 && got[1] == 11 && got[2] == 31 && got[3] == 48
+            assert records.next_in(mut cursor)?.is_none()
+            records.visit_in(mut cursor, { _ => assert false })?
+            records.fetch(index, mut cursor, 0, 0, h.length(0))?
+            let failed = false
+            records.visit_in(mut cursor, { rec =>
+                if rec.pos == 4 { fail Error.Record }
+            }) catch {
+                Error.Record => failed = true
+                e => fail e
+            }
+            assert failed
+            records.fetch(index, mut cursor, 0, 50000, 50001)?
+            got.clear()
+            records.visit_in(mut cursor, { rec => got.push(rec.pos) })?
+            assert got.len() == 1 && got[0] == 11
+        }
+    }
+}
+
+test "an exclusive virtual offset inside a decoded block stops the visitor before the next record" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("offset.bam")?
+        let w = bgzf.Writer.create(path, 2)?
+        let bytes = test_header()
+        let start = bytes.len()
+        let row = sample()
+        for i in 0..3 {
+            bytes.push_u32_le(row.len().to_u32())
+            bytes.push_bytes(row)
+        }
+        w.write(bytes) catch { e => { w.abort(); fail e } }
+        w.close()?
+        let (_, records) = Reader.open(path)?.into_parts()
+        defer records.close_quiet()
+        let cursor = Cursor.new()
+        cursor.end = 99
+        cursor.chunks.push(Chunk { begin: start, end: start + row.len() + 4 })
+        let seen: u64 = 0
+        records.visit_in(mut cursor, { _ => seen += 1 })?
+        assert seen == 1
+        assert records.tell() == start + row.len() + 4
+    }
+}
+
+test "range scheduling keeps bins and reports empty or disjoint intervals" {
+    for csi in [false, true] {
+        let data = test_index(csi)
+        let index = parse_index(data)?
+        assert index.may_overlap(0, 0, 5)
+        assert !index.may_overlap(1, 0, 5)
+        assert !index.may_overlap(0, 0, 0)
+        assert index.may_overlap(0, 7, 3)
+        assert index.may_overlap(1, 0, 536870913)
+        // Drop the root and leave only the two adjacent leaf bins.
+        index.refs[0].first += 1
+        assert index.may_overlap(0, 16383, 16385)
+        assert index.may_overlap(0, 32767, 32769)
+        assert !index.may_overlap(0, 32768, 33000)
+    }
+}

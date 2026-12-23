@@ -1,0 +1,68 @@
+namespace fastx
+
+test "mixed formats, wrapped fields, empty reads and quality markers over tiny refills" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("reads")?
+        std.sys.write_text(path, "\n>first\t  label\r\nACg\r\nT\r\n@second\nGTA\nTG\n+second\n@+\n>!!\n@third\n\n+\n\n>last\nac")?
+        for size in 1..19 {
+            let source = io.Reader.from_file(std.sys.Fs.open(path, .Read)?, size)
+            let r = Reader.new(move source)
+            defer r.close_quiet()
+            assert r.next()?
+            let a = r.record()
+            assert a.number == 1 && !a.fastq && bstr.equal(a.name, "first") && bstr.equal(a.comment, "label")
+            assert bstr.equal(a.sequence, "ACgT") && a.quality.len() == 0
+            assert r.next()?
+            let b = r.record()
+            assert b.number == 2 && b.fastq && bstr.equal(b.sequence, "GTATG")
+            assert bstr.equal(b.quality, "@+>!!") && b.comment.len() == 0
+            assert r.next()?
+            assert r.record().fastq && r.record().sequence.len() == 0
+            assert r.next()?
+            assert bstr.equal(r.record().sequence, "ac") && r.record().number == 4
+            assert !r.next()? && !r.next()?
+        }
+    }
+}
+
+test "missing title, truncated sequence and malformed FASTQ fail at their record" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("bad")?
+        for malformed in ["garbage\n", "> no name", "@a\nAC\n", "@a\nAC\n+\n!",
+            "@a\nA\n+\n!!", "@a\nAC\n>b\nx\n", "@a\n\n+\n"] {
+            std.sys.write_text(path, malformed)?
+            let r = Reader.new(io.Reader.open(path)?)
+            defer r.close_quiet()
+            try { let _ = r.next()?; assert false }
+            catch { Error { record, .. } => assert record == 1, e => fail e }
+        }
+    }
+}
+
+test "indexing uses physical byte offsets and rolls back unindexable input" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("reads")?
+        let out = std.bytes.Bytes.new()
+        out.push_str("before")
+        for bad in [">a\nAA\nA\nAA\n", ">a\nA\nAA\n", ">a\nA\n>a\nB\n", ">a\n",
+            "@x\nAA\nB\n+\n!\n!!\n", ">a\nA B\n", ">a\nA\n\nAA\n"] {
+            std.sys.write_text(path, bad)?
+            let r = Reader.new(io.Reader.open(path)?)
+            defer r.close_quiet()
+            try { r.index(mut out)?; assert false }
+            catch { Error { .. } => assert bstr.equal(out, "before"), e => fail e }
+        }
+        std.sys.write_text(path, "@a\r\nAC\r\nG\r\n+\r\n12\r\n3\r\n>b\nacg")?
+        let r = Reader.new(io.Reader.open(path)?)
+        defer r.close_quiet()
+        out.clear()
+        r.index(mut out)?
+        assert bstr.equal(out, "a\t3\t4\t2\t4\t14\nb\t3\t24\t3\t3\n")
+    }
+}

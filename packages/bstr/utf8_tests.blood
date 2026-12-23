@@ -1,0 +1,110 @@
+namespace bstr
+
+test "UTF-8 prefix errors and maximal subparts" {
+    let s = b"ok\xe2\x82!\xff\xf0\x9f"
+    let (valid, error) = validate_utf8(s)
+    assert valid == 2 && error == 2
+    assert !is_utf8(s)
+    assert to_str_lossy(s) == "ok�!��"
+    let (cp, n, ok) = decode_last_utf8(s)
+    assert cp == 0xfffd && n == 2 && !ok
+    let chars_it = chars(s)
+    let total: u64 = 0
+    while chars_it.next() is .Some(c) { if c == 0xfffd { total += 1 } }
+    assert total == 3
+    assert find_char("aéé", 0xe9) == 1
+    assert rfind_char("aéé", 0xe9) == 3
+    assert find_char("�", 0xd800) == -1
+    assert is_ascii("") && find_non_ascii_byte("aé") == 1
+}
+
+test "decode every Unicode scalar with the expected width" {
+    let buf: [u8; 4] = [0; 4]
+    for n in 0..0x110000 {
+        if n >= 0xd800 && n <= 0xdfff { continue }
+        let scalar = n.to_u32()
+        let len = std.bytes.encode_utf8_at(mut buf, 0, scalar)?
+        let s = buf[..len]
+        let (cp, size, valid) = decode_utf8(s)
+        assert valid && cp == scalar && size == len
+        let (last, last_size, ok) = decode_last_utf8(s)
+        assert ok && last == scalar && last_size == len
+        let words = fields(s)
+        assert words.next().is_none() == is_whitespace(scalar)
+    }
+}
+
+test "every continuation byte at each width and malformed prefix" {
+    let buf: [u8; 4] = [0; 4]
+    for lead in 0xc0..0x100 {
+        buf[0] = lead.to_u8()
+        for suffix in 0..256 {
+            for pos in 1..4 {
+                for i in 1..4 { buf[i] = 0x90 }
+                buf[pos] = suffix.to_u8()
+                for width in 1..=4 {
+                    let s = buf[..width]
+                    let (cp, n, valid) = decode_utf8(s)
+                    try {
+                        let decoded = std.bytes.decode_utf8_at(s, 0)?
+                        let expected: u32 = decoded.c
+                        assert valid && cp == expected && n == decoded.len
+                    } catch {
+                        std.Malformed { at } => {
+                            assert !valid && cp == 0xfffd && n == std.num.max(at, 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "lossy output across repair boundaries" {
+    for n in 4092..4101 {
+        let data = repeatn(b"\xff", n)
+        data.push_str("🦆")
+        data.push_bytes(b"\xed\xa0\x80")
+        data.push_bytes(repeatn(b"x", 12288))
+        data.push_bytes(b"\xf0\x9f\x92")
+        let want = repeatn("�", n)
+        want.push_str("🦆���")
+        want.push_bytes(repeatn(b"x", 12288))
+        want.push_str("�")
+        assert equal(to_str_lossy(data), want)
+        let out = std.bytes.Bytes.new()
+        out.push_str("ok")
+        to_str_lossy_into(data, mut out)
+        assert equal(out.view_range(2, out.len()), want)
+        assert equal(unescape_bytes(escape_bytes(data)), data)
+    }
+}
+
+test "repair and escaping carry scalar boundaries across SIMD lanes and chunks" {
+    // The initial error forces the decoder to handle the following valid
+    // scalar itself, including a possible split across the 4 KiB boundary.
+    for offset in [1u64, 15, 16, 29, 30, 31, 32, 33, 61, 62, 63, 64, 65, 4093, 4094, 4095, 4096, 4097] {
+        let padding = repeatn("a", offset - 1)
+        let data = std.bytes.Bytes.new()
+        data.push_byte(0xff)
+        data.push_bytes(padding)
+        data.push_str("🦆")
+        data.push_bytes(b"\xe2\x82!\x80")
+        data.push_str("雪")
+        let expected = std.bytes.Bytes.new()
+        expected.push_str("�")
+        expected.push_bytes(padding)
+        expected.push_str("🦆�!�雪")
+        assert equal(to_str_lossy(data), expected)
+        let repaired = std.bytes.Bytes.new()
+        repaired.push_str("//")
+        to_str_lossy_into(data, mut repaired)
+        assert equal(repaired.view_range(2, repaired.len()), expected)
+        let escaped = std.bytes.Bytes.new()
+        escaped.push_str("\\xFF")
+        escaped.push_bytes(padding)
+        escaped.push_str("🦆\\xE2\\x82!\\x80雪")
+        assert equal(escape_bytes(data), escaped)
+        assert equal(unescape_bytes(escape_bytes(data)), data)
+    }
+}

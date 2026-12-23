@@ -1,0 +1,131 @@
+namespace seqair
+
+test "pack an alignment, unplaced records, IUPAC, invalid bases and auxiliary tags" {
+    let words = [16u32, 19, 240]
+    let out: Vec<u8> = []
+    let r = encode(Alignment { name: b"r", tid: 0, pos: 12, cigar: words,
+        sequence: b"=aCMgrSvTwyHKDBn", template_len: -300, aux: b"RGZhello\x00" }, 1, mut out)?
+    assert r.tid == 0 && r.pos == 12 && r.end == 29 && r.mate_tid == -1 && r.template_len == -300
+    assert r.quality(0) == 255 && r.quality(15) == 255 && r.base(5) == 'R'
+    assert bstr.equal(r.packed(), b"\x01\x23\x45\x67\x89\xab\xcd\xef")
+    assert std.bytes.load_u16_le(r.bytes(), 10) == 4681
+    let none: [u32; 0] = []
+    let u = encode(Alignment { cigar: none, flags: 4 }, 0, mut out)?
+    assert u.pos == -1 && u.end == 0 && std.bytes.load_u16_le(u.bytes(), 10) == 4680
+    let err = try encode(Alignment { cigar: none, sequence: b"NX" }, 1, mut out)
+    assert err is .Err(Error.Record)
+    let bad = try encode(Alignment { cigar: none, aux: b"BAZ" }, 1, mut out)
+    assert bad is .Err(Error.Auxiliary)
+}
+
+test "SAM reference order, CRLF, invalid and duplicate references" {
+    let h = parse_header(b"@HD\tVN:1.6\r\n@SQ\tSN:q\tLN:90\n@SQ\tLN:11\tSN:a")?
+    assert h.len() == 2 && h.length(1) == 11 && h.reference_id(b"q") is .Some(0)
+    assert bstr.equal(h.text(), b"@HD\tVN:1.6\n@SQ\tSN:q\tLN:90\n@SQ\tLN:11\tSN:a\n")
+    for s in ["@SQ", "@SQ\tSN:bad\tLN:0", "@SQ\tLN:1\tSN:x\n@SQ\tLN:2\tSN:x\n", "@CO\t\x00"] {
+        let res = try parse_header(s)
+        assert res is .Err(Error.Header)
+    }
+}
+
+test "vector and scalar packers agree on every byte, case and lane" {
+    let text = Vec.filled<u8>(95, 'T')
+    let packed = Vec.filled<u8>(48, 0)
+    for sam in [false, true] {
+        for i in 0..256 {
+            let value = i.to_u8()
+            let code = symbol(value, sam)
+            for lane in 0..95 {
+                text[lane] = value
+                let dst = packed.slice_mut(0, 48)
+                let result = try pack_symbols(text, sam, mut dst)
+                if code == 255 { assert result is .Err(Error.Record) } else {
+                    assert result is .Ok(_)
+                    let word = packed[lane / 2]
+                    assert code == (if lane % 2 == 0 { word >> 4 } else { word & 15 })
+                }
+                text[lane] = 'T'
+            }
+        }
+    }
+}
+
+test "packed base and Phred conversions for every short length and SIMD tail" {
+    let alphabet = b"=ACMGRSVTWYHKDBN"
+    let bases: Vec<u8> = []
+    let quals: Vec<u8> = []
+    let out: Vec<u8> = []
+    let display: Vec<u8> = []
+    let p = SamParser.new()
+    let h = parse_header("@SQ\tSN:q\tLN:1000\n")?
+    for n in 1..=260 {
+        bases.push(alphabet[(n * 17 + n / 7) % 16])
+        quals.push(((n * 79) % 94).to_u8())
+        let words = [n.to_u32() << 4]
+        let r = encode(Alignment { name: "x", tid: 0, pos: 0, cigar: words, sequence: bases, qualities: quals }, 1, mut out)?
+        r.format_sam(h, mut display)?
+        let round = p.parse(h, display)?
+        assert bstr.equal(round.qualities(), quals)
+        for i in 0..n { assert round.base(i) == bases[i] }
+        assert bstr.equal(round.bytes(), r.bytes())
+    }
+}
+
+test "input field bounds, reusable storage and a malformed record followed by a good one" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.new()?
+        defer tmp.close_quiet()
+        let path = tmp.join("stream.sam")?
+        let raw = io.Writer.create(path)?
+        raw.write(b"@SQ\tSN:q\tLN:25\r\nbad\nok\t0\tq\t8\t60\t1M\t*\t0\t0\tC\t!") catch { e => { raw.abort(); fail e } }
+        raw.close()?
+        let fd = std.sys.Fs.open(path, .Read)?
+        let r = SamReader.new(io.Reader.from_file(move fd, 1))?
+        defer r.close_quiet()
+        assert r.header().length(0) == 25
+        let invalid: Option<Option<Record>> = try r.next()
+        assert invalid is .None
+        if r.next()? is .Some(x) { assert x.pos == 7 && x.base(0) == 'C' } else { assert false }
+        assert r.next()? is .None
+    }
+}
+
+test "encoded fields match reparsing for short, empty and extended CIGARs" {
+    let words: Vec<u32> = []
+    let out: Vec<u8> = []
+    for length in [0u64, 1, 2, 7, 31, 65535, 65536] {
+        words.clear()
+        for i in 0..length { words.push(16 + (i % 9).to_u32()) }
+        for flags in [0u16, 4] {
+            let a = Alignment { name: "abc", tid: 1, pos: 1023, flags, mapq: 67, mate_tid: 0,
+                mate_pos: 23, template_len: -1027, cigar: words }
+            let r = encode(a, 2, mut out)?
+            let read = parse_record(r.bytes(), 2)?
+            assert r.end == read.end && r.reference_len == read.reference_len
+            assert r.tid == read.tid && r.pos == read.pos && r.flags == read.flags && r.mapq == read.mapq
+            assert r.mate_tid == read.mate_tid && r.mate_pos == read.mate_pos && r.template_len == read.template_len
+            assert bstr.equal(r.name(), read.name()) && r.cigar_len.to_u64() == length && r.cigar_len == read.cigar_len
+            for i in 0..length { assert r.cigar(i) == words[i] && read.cigar(i) == words[i] }
+            assert r.seq_len == 0 && r.packed().len() == 0 && r.qualities().len() == 0
+            assert bstr.equal(r.aux(), read.aux())
+        }
+    }
+    words.clear()
+    words.push(64)
+    let r = encode(Alignment { name: "n", tid: 0, pos: 0, sequence: "ACGT",
+        qualities: b"\x0A\x0B\x0C\x0D", cigar: words }, 1, mut out)?
+    let read = parse_record(r.bytes(), 1)?
+    assert bstr.equal(r.packed(), read.packed()) && bstr.equal(r.qualities(), read.qualities())
+    assert bstr.equal(r.aux(), read.aux()) && r.base(3) == 'T'
+    let wrong = try encode(Alignment { cigar: words, sequence: "ACG" }, 1, mut out)
+    assert wrong is .Err(Error.Cigar) && out.len() == 0
+    let bad_name = try encode(Alignment { name: b"\x00", cigar: words }, 1, mut out)
+    assert bad_name is .Err(Error.Record) && out.len() == 0
+    words.clear()
+    for _ in 0..9 { words.push(0xfffffff2) }
+    let overflow = try encode(Alignment { tid: 0, pos: 2147483647, cigar: words }, 1, mut out)
+    assert overflow is .Err(Error.Cigar) && out.len() == 0
+    for _ in 0..8 { words.push(0xfffffff2) }
+    let too_long = try encode(Alignment { pos: -1, flags: 4, cigar: words }, 1, mut out)
+    assert too_long is .Err(Error.Cigar) && out.len() == 0
+}

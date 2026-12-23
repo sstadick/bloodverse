@@ -1,0 +1,5 @@
+Package {
+    name: "coverage"
+    caps: []
+    deps: [Dep { name: "bitvec", source: .Path { path: "../bitvec" } }]
+}

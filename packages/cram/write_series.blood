@@ -1,0 +1,154 @@
+namespace cram
+
+// Keep the reader's numbering. Each external content ID is one plus the
+// series index. NF, BS and QQ are unused. RG is a constant in the core.
+priv const TAG_DATA: u64 = 28
+priv const EXTERNALS: [u64; 25] = [
+    BF, CF, RI, RL, AP, RN, MF, NS, NP, TS, TL, FN, FC, FP, DL, MQ, BA, QS,
+    IN, SC, RS, PD, HC, BB, TAG_DATA
+]
+
+priv struct TagDictionary {
+    priv lines: std.Map<str, u32>
+    priv types: std.Map<u32, bool>
+    priv codes: Vec<u32>
+    priv data: Vec<u8>
+    priv line: Vec<u8>
+}
+
+priv struct OutputSlice {
+    priv streams: Vec<Vec<u8>>
+    priv tags: TagDictionary
+    priv sequence: Vec<u8>
+    priv header: Vec<u8>
+    priv section: Vec<u8>
+    priv count: u32 = 0
+    priv counter: u64 = 0
+    priv bases: u64 = 0
+    priv pending: u64 = 0
+}
+
+priv fn output_slice() -> OutputSlice {
+    let streams: Vec<Vec<u8>> = []
+    for i in 0..=TAG_DATA { streams.push([]) }
+    let tags = TagDictionary { lines: std.Map.new<str, u32>(), types: std.Map.new<u32, bool>(),
+        codes: [], data: [], line: [] }
+    OutputSlice { streams, tags, sequence: [], header: [], section: [] }
+}
+
+priv fn next_slice(mut s: OutputSlice) {
+    for key in EXTERNALS { s.streams[key].clear() }
+    s.tags.lines.clear()
+    s.tags.types.clear()
+    s.tags.codes.clear()
+    s.tags.data.clear()
+    s.counter += s.count.to_u64()
+    s.count = 0
+    s.bases = 0
+    s.pending = 0
+}
+
+// TL selects an ordered sequence of (key, type) triples. Only a new
+// sequence needs to update the set of encodings in the compression map.
+priv fn tag_list(mut t: TagDictionary, mut values: Vec<u8>, r: seqair.Record) -> u32 fails { Error } {
+    t.line.clear()
+    let fields = r.aux_fields()
+    while fields.next() is .Some(field) {
+        if !field.valid_name() { fail Error.Invalid }
+        if (field.name[0] == 'c' && field.name[1] == 'F') ||
+            field.kind == 'd' || (field.kind == 'B' && field.data[0] == 'd') { fail Error.Unsupported }
+        t.line.push_bytes(field.name)
+        t.line.push(field.kind)
+        put_array(mut values, field.data)
+    }
+    if t.lines.lookup_bytes(t.line) is .Some(id) { return id }
+    if t.data.len() + t.line.len() + 1 > MAX_RECORD { fail Error.Limit }
+    let id = t.lines.len().to_u32()
+    let key = std.text.from_utf8_slice(t.line) catch { _ => fail Error.Invalid }
+    let _ = t.lines.put(key, id)
+    let at: u64 = 0
+    while at < t.line.len() {
+        let code = (t.line[at].to_u32() << 16) | (t.line[at + 1].to_u32() << 8) | t.line[at + 2].to_u32()
+        if !t.types.contains(code) {
+            let _ = t.types.put(code, true)
+            t.codes.push(code)
+            // One NULL, 25 series and BB's two children precede three
+            // descriptors per tag in the reader's 16-bit descriptor table.
+            if 28 + 3 * t.codes.len() > 65536 { fail Error.Limit }
+        }
+        at += 3
+    }
+    t.data.push_bytes(t.line)
+    t.data.push(0)
+    id
+}
+
+priv fn put_external(mut out: Vec<u8>, key: u64) {
+    out.push_bytes(b"\x01\x01")
+    out.push((key + 1).to_u8())
+}
+
+// BYTE_ARRAY_LEN uses the same external cursor for length and contents.
+priv fn array_encoding(mut out: Vec<u8>, key: u64) {
+    out.push_bytes(b"\x04\x06")
+    put_external(mut out, key)
+    put_external(mut out, key)
+}
+
+priv fn compression_header(mut s: OutputSlice) {
+    s.header.clear()
+    s.section.clear()
+    // Preserve read names, use absolute positions and store every base.
+    s.section.push_bytes(b"\x05RN\x01AP\x00RR\x00SM\x1b\x1b\x1b\x1b\x1bTD")
+    put_array(mut s.section, s.tags.data)
+    put_array(mut s.header, s.section)
+
+    s.section.clear()
+    s.section.push(25)
+    let keys: [u8] = SERIES_KEYS
+    for key in 0..28 {
+        if key == NF || key == BS || key == QQ { continue }
+        s.section.push(keys[2 * key])
+        s.section.push(keys[2 * key + 1])
+        if key == RG {
+            // A zero-bit Huffman code for -1. RG tags stay in their
+            // original positions among the auxiliary fields.
+            s.section.push_bytes(b"\x03\x08\x01\xff\xff\xff\xff\x0f\x01\x00")
+        } else if key == RN || key == IN || key == SC {
+            s.section.push_bytes(b"\x05\x02\x00")
+            s.section.push((key + 1).to_u8())
+        } else if key == BB {
+            array_encoding(mut s.section, key)
+        } else {
+            put_external(mut s.section, key)
+        }
+    }
+    put_array(mut s.header, s.section)
+    s.section.clear()
+    put_itf8(mut s.section, s.tags.codes.len().to_u32())
+    for code in s.tags.codes {
+        put_itf8(mut s.section, code)
+        array_encoding(mut s.section, TAG_DATA)
+    }
+    put_array(mut s.header, s.section)
+}
+
+priv fn slice_blocks(mut s: OutputSlice, mut f: Frame) -> u64 fails { Error } {
+    compression_header(mut s)
+    block(mut f, 1, 0, s.header)?
+    let landmark = f.body.len()
+    s.header.clear()
+    put_itf8(mut s.header, (-2i32).to_u32())
+    s.header.push_bytes(b"\x00\x00")
+    put_itf8(mut s.header, s.count)
+    put_ltf8(mut s.header, s.counter)
+    put_itf8(mut s.header, EXTERNALS.len().to_u32() + 1)
+    put_itf8(mut s.header, EXTERNALS.len().to_u32())
+    for key in EXTERNALS { s.header.push((key + 1).to_u8()) }
+    put_itf8(mut s.header, std.u32.MAX)
+    s.header.resize_u8(s.header.len() + 16, 0)
+    block(mut f, 2, 0, s.header)?
+    block(mut f, 5, 0, b"")?
+    for key in EXTERNALS { block(mut f, 4, (key + 1).to_u8(), s.streams[key])? }
+    landmark
+}

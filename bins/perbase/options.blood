@@ -1,0 +1,269 @@
+namespace perbase
+
+priv const VERSION: str = "blood-perbase dev (Blood 0.0.19)"
+
+priv const MERGE_HELP: str = """
+    blood-perbase merge-adjacent [OPTIONS] [INPUT]
+
+    Merge consecutive rows with the same reference and depth when the
+    next POS is at or before the previous END. Supply sorted TSV.
+    INPUT defaults to plain stdin. Use - for stdin or stdout.
+    Files ending in .gz, .gzip, .bgz or .bgzf must contain BGZF.
+
+      -n, --no-header      Read REF, POS, END, DEPTH in that order
+      -o, --output FILE    Write the merged TSV to FILE (default stdout)
+      -Z, --bgzip          Encode output as BGZF, including stdout
+      -T, --compression-threads N  Maximum compression workers (default pool width)
+      -L, --compression-level N   Compression level 0 through 9 (default 2)
+      -V, --version        Show the build version
+      -h, --help           Print this help
+
+    END may be blank or omitted from the header. Its default is POS + 1.
+    Header aliases are chrom, chromStart, chromEnd and COV.
+    """
+
+
+priv const OVERVIEW: str = """
+    blood-perbase COMMAND [OPTIONS] [INPUT]
+
+      base-depth      Count bases and alignment events at each position
+      only-depth      Count coverage in an indexed coordinate-sorted BAM or CRAM
+      merge-adjacent  Merge consecutive equal-depth TSV intervals
+
+    Run blood-perbase COMMAND --help or blood-perbase help COMMAND for options.
+    Use -V or --version to show the build version.
+    """
+
+priv const ONLY_HELP: str = """
+    blood-perbase only-depth [OPTIONS] READS.bam|READS.cram
+
+    Count coverage in a coordinate-sorted BAM (BAI/CSI) or CRAM (CRAI).
+    Output sorted REF, POS, END and DEPTH. The default coordinate base
+    is one. END is exclusive. Equal-depth runs stop at region boundaries.
+
+      -n, --no-merge        Write individual positions
+      -k, --keep-zeros      Include uncovered positions with -n
+      -z, --zero-base       Use zero-based coordinates
+          --bed-format      Omit header and put depth in column five
+      -m, --mate-fix        Union overlapping blocks of eligible read pairs
+      -x, --fast-mode       Count whole spans including skips (incompatible with -m)
+      -q, --min-mapq Q      Require MAPQ of at least Q
+      -f, --include-flags F Require all specified flag bits
+      -F, --exclude-flags F Reject any specified flag bits
+      -b, --bed-file PATH   Restrict to BED regions
+      -B, --bcf-file PATH   Add VCF or BCF sites
+      -M, --skip-merging-intervals   Keep duplicate and overlapping regions
+      -r, --ref-fasta PATH  Indexed FASTA for CRAM files with an external reference
+      -c, --chunksize N     Bases per region (default 1000000)
+      -t, --threads N       Thread budget (default pool width)
+      -C, --channel-size-modifier GB  Output buffer per worker (default 4 MiB, 32 MiB with -n)
+      -o, --output FILE     Write to a file (default stdout)
+      -Z, --bgzip           Encode output as BGZF
+      -T, --compression-threads N   Maximum compression workers (default 4)
+      -L, --compression-level N     Level 0 through 9 (default 2)
+      -V, --version         Show the build version
+      -h, --help            Print this help
+    """
+
+priv const BASE_HELP: str = """
+    blood-perbase base-depth [OPTIONS] READS.bam|READS.cram
+
+    Count bases and CIGAR events in a coordinate-sorted BAM (BAI/CSI) or
+    CRAM (CRAI). Positions start at one. By default, omit uncovered sites.
+
+      -k, --keep-zeros      Include uncovered positions
+      -z, --zero-base       Use zero-based coordinates
+      -r, --ref-fasta PATH  Add REF_BASE from indexed FASTA (.fai, plus .gzi for BGZF)
+          --ref-cache-size N    Reference windows per worker (default 10, 0 disables)
+      -f, --include-flags F Require all specified SAM flag bits
+      -F, --exclude-flags F Reject any specified flag bits
+      -q, --min-mapq Q      Require MAPQ of at least Q
+      -Q, --min-base-quality-score Q   Count lower-quality bases as N
+      -m, --mate-fix        Resolve overlapping reads with the same name
+          --mate-resolution-strategy NAME
+          Original (default), IUPAC, N, or BaseQualMapQual or MapQualBaseQual
+          followed by FirstInPair, IUPAC or N
+      -D, --max-depth N     Pileup read admission limit (default 100000)
+          --max-region-bytes N   Limit retained read payload per region (default 4294967295)
+      -b, --bed-file PATH   Restrict to BED regions
+      -B, --bcf-file PATH   Add VCF or BCF sites
+      -M, --skip-merging-intervals   Keep duplicate and overlapping regions
+      -c, --chunksize N     Bases per region (default 1000000)
+      -t, --threads N       Thread budget (default pool width)
+      -C, --channel-size-modifier GB  Output buffering target per worker (default 64 MiB)
+      -o, --output FILE     Write to a file (default stdout)
+      -Z, --bgzip           Encode output as BGZF
+      -T, --compression-threads N   Maximum compression workers (default 4)
+      -L, --compression-level N     Level 0 through 9 (default 2)
+      -V, --version         Show the build version
+      -h, --help            Print this help
+    """
+
+@derive(Copy, Eq)
+priv enum Command { Merge, Only, Base }
+
+priv struct Options {
+    priv command: Command = .Merge
+    priv help: str = ""
+    priv input: str = "-"
+    priv output: str = "-"
+    priv no_header: bool = false
+    priv bgzip: bool = false
+    priv level: u8 = 2
+    priv workers: u64 = 0
+    priv threads: u64 = 0
+    priv chunksize: u64 = 1000000
+    priv budget: u64 = 0
+    priv batch_size: u64 = io.BUFFER_SIZE
+    priv bed: str = ""
+    priv variants: str = ""
+    priv reference: str = ""
+    priv include: u16 = 0
+    priv exclude: u16 = 0
+    priv mapq: u8 = 0
+    priv baseq: u8 = 0
+    priv cache: u64 = 10
+    priv max_depth: u32 = 100000
+    priv max_bytes: u32 = 4294967295
+    priv strategy: Strategy = Strategy {}
+    priv mate: bool = false
+    priv fast: bool = false
+    priv separate: bool = false
+    priv individual: bool = false
+    priv zeros: bool = false
+    priv bed_format: bool = false
+    priv base: u64 = 1
+}
+
+priv fn specs(command: Command) -> Vec<opts.Spec> {
+    let list: Vec<opts.Spec> = [
+        opts.Spec { name: "help", short: 'h' },
+        opts.Spec { name: "version", short: 'V' },
+        opts.Spec { name: "output", short: 'o', value: true },
+        opts.Spec { name: "bgzip", short: 'Z' },
+        opts.Spec { name: "compression-threads", short: 'T', value: true },
+        opts.Spec { name: "compression-level", short: 'L', value: true }
+    ]
+    if command == .Merge {
+        list.push(opts.Spec { name: "no-header", short: 'n' })
+        return list
+    }
+    list.push(opts.Spec { name: "threads", short: 't', value: true })
+    list.push(opts.Spec { name: "chunksize", short: 'c', value: true })
+    list.push(opts.Spec { name: "channel-size-modifier", short: 'C', value: true })
+    list.push(opts.Spec { name: "bed-file", short: 'b', value: true })
+    list.push(opts.Spec { name: "bcf-file", short: 'B', value: true })
+    list.push(opts.Spec { name: "ref-fasta", short: 'r', value: true })
+    list.push(opts.Spec { name: "include-flags", short: 'f', value: true })
+    list.push(opts.Spec { name: "exclude-flags", short: 'F', value: true })
+    list.push(opts.Spec { name: "min-mapq", short: 'q', value: true })
+    list.push(opts.Spec { name: "mate-fix", short: 'm' })
+    list.push(opts.Spec { name: "skip-merging-intervals", short: 'M' })
+    list.push(opts.Spec { name: "zero-base", short: 'z' })
+    list.push(opts.Spec { name: "keep-zeros", short: 'k' })
+    if command == .Base {
+        list.push(opts.Spec { name: "min-base-quality-score", short: 'Q', value: true })
+        list.push(opts.Spec { name: "mate-resolution-strategy", value: true })
+        list.push(opts.Spec { name: "ref-cache-size", value: true })
+        list.push(opts.Spec { name: "max-depth", short: 'D', value: true })
+        list.push(opts.Spec { name: "max-region-bytes", value: true })
+        return list
+    }
+    list.push(opts.Spec { name: "no-merge", short: 'n' })
+    list.push(opts.Spec { name: "fast-mode", short: 'x' })
+    list.push(opts.Spec { name: "bed-format" })
+    list
+}
+
+priv fn bounded(item: opts.Item, min: u64, max: u64) -> u64 fails { Problem } {
+    let name = item.name
+    let n = bstr.parse_u64(item.value) catch { _ => fail Problem { message: "invalid number for --$name" } }
+    if n < min || n > max { fail Problem { message: "--$name must be in $min..$max" } }
+    n
+}
+
+priv fn memory_budget(text: str) -> u64 fails { Problem } {
+    let gb = std.num.parse_f64(text) catch { _ => fail Problem { message: "invalid channel size" } }
+    if !(gb > 0.0 && gb <= 1000000.0) { fail Problem { message: "channel size out of range" } }
+    std.num.max((gb * 1000000000.0).to_u64(), 1)
+}
+
+priv fn parse(args: Vec<str>) -> Options fails { Problem, opts.Error } {
+    let o = Options {}
+    if args.len() == 0 || args[0] == "--help" || args[0] == "-h" {
+        o.help = OVERVIEW
+        return o
+    }
+    if args[0] == "--version" || args[0] == "-V" { o.help = VERSION; return o }
+    if args[0] == "help" {
+        if args.len() > 2 { fail Problem { message: "help takes at most one command" } }
+        if args.len() == 1 { o.help = OVERVIEW; return o }
+        o.help = match args[1] {
+            "base-depth" => BASE_HELP
+            "only-depth" => ONLY_HELP
+            "merge-adjacent" => MERGE_HELP
+            _ => fail Problem { message: "unknown command (see --help)" }
+        }
+        return o
+    }
+    if args[0] == "only-depth" {
+        o.command = .Only
+        o.workers = 4
+    } else if args[0] == "base-depth" {
+        o.command = .Base
+        o.workers = 4
+    } else if args[0] != "merge-adjacent" {
+        fail Problem { message: "unknown command (see --help)" }
+    }
+    let parser = opts.Parser.new(specs(o.command))
+    let has_input = false
+    while parser.next(args.view_of()[1..])? is .Some(item) {
+        let key = item.name
+        if key == "version" { o.help = VERSION; return o }
+        if key == "help" {
+            o.help = match o.command { .Merge => MERGE_HELP, .Only => ONLY_HELP, .Base => BASE_HELP }
+            return o
+        } else if key.is_empty() {
+            if has_input { fail Problem { message: "expected one input path" } }
+            has_input = true
+            o.input = item.value.clone()
+        } else if key == "output" { o.output = item.value.clone() }
+        else if key == "bgzip" { o.bgzip = true }
+        else if key == "compression-threads" { o.workers = bounded(item, 1, std.u64.MAX)? }
+        else if key == "compression-level" { o.level = bounded(item, 0, 9)?.to_u8() }
+        else if key == "no-header" { o.no_header = true }
+        else if key == "threads" { o.threads = bounded(item, 1, std.u64.MAX)? }
+        else if key == "chunksize" { o.chunksize = bounded(item, 1, 4294967295)? }
+        else if key == "channel-size-modifier" { o.budget = memory_budget(item.value)? }
+        else if key == "bed-file" { o.bed = item.value.clone() }
+        else if key == "bcf-file" { o.variants = item.value.clone() }
+        else if key == "ref-fasta" { o.reference = item.value.clone() }
+        else if key == "include-flags" { o.include = bounded(item, 0, 65535)?.to_u16() }
+        else if key == "exclude-flags" { o.exclude = bounded(item, 0, 65535)?.to_u16() }
+        else if key == "min-mapq" { o.mapq = bounded(item, 0, 255)?.to_u8() }
+        else if key == "min-base-quality-score" { o.baseq = bounded(item, 0, 255)?.to_u8() }
+        else if key == "max-depth" { o.max_depth = bounded(item, 0, 4294967295)?.to_u32() }
+        else if key == "max-region-bytes" { o.max_bytes = bounded(item, 1, 4294967295)?.to_u32() }
+        else if key == "ref-cache-size" { o.cache = bounded(item, 0, 1048576)? }
+        else if key == "mate-resolution-strategy" { o.strategy = strategy(item.value)? }
+        else if key == "mate-fix" { o.mate = true }
+        else if key == "skip-merging-intervals" { o.separate = true }
+        else if key == "zero-base" { o.base = 0 }
+        else if key == "keep-zeros" { o.zeros = true }
+        else if key == "no-merge" { o.individual = true }
+        else if key == "fast-mode" { o.fast = true }
+        else if key == "bed-format" { o.bed_format = true }
+        else { assert false }
+    }
+    // A million individually formatted positions need more room to
+    // complete out of order than the same region summarized into runs.
+    if o.budget == 0 {
+        o.budget = if o.command == .Base { 67108864 } else if o.individual { 33554432 } else { 4194304 }
+    }
+    if o.budget >= 1048576 { o.batch_size = 4 * io.BUFFER_SIZE }
+    if o.mate && o.fast { fail Problem { message: "--mate-fix conflicts with --fast-mode" } }
+    if o.command != .Merge && (o.input == "-" || o.input.is_empty()) {
+        fail Problem { message: "expected a path to an indexed BAM or CRAM" }
+    }
+    o
+}

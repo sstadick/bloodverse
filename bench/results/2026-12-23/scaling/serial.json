@@ -1,0 +1,174 @@
+{
+  "config": {
+    "command": "merge-adjacent",
+    "input": {
+      "bytes": 551523443,
+      "sha256": "825dd615bcba2d4e841e46e775a7b4a9ab75d146ddfb15f8b10a1956e5d20012"
+    },
+    "flags": {
+      "1": []
+    },
+    "extra": {
+      "Blood": [],
+      "R7": [],
+      "G3": []
+    },
+    "rounds": 3,
+    "expected_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c",
+    "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31
+    ],
+    "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+    "blood_threads": null,
+    "executables": {
+      "Blood": "ec2ef485ed3f181f7c1f06bc81dfffb25312786b7fb4c31fafcecec05225bb67",
+      "R7": "0f388af7ae4520c438880ac5ab3b874e7beefb203911d418e55f611afa544f92",
+      "G3": "f74b31e65b91936b73976afddefa8d142f9b30ba191a7ad7f67f655224905bd4"
+    },
+    "driver_sha256": "579d3b0aa038760adfc46b3f2d22e72f106745b09dfe1d4a67dec123eadd80ce",
+    "filesystem": "tmpfs"
+  },
+  "start_utc": "2026-12-23T06:59:36.328387+00:00",
+  "runs": [
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "Blood",
+      "wall_ns": 911446844,
+      "user_s": 0.6,
+      "system_s": 0.3,
+      "max_rss_kib": 3072,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "R7",
+      "wall_ns": 4620836853,
+      "user_s": 4.25,
+      "system_s": 0.36,
+      "max_rss_kib": 4608,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 1,
+      "threads": 1,
+      "engine": "G3",
+      "wall_ns": 4124723911,
+      "user_s": 3.8,
+      "system_s": 0.31,
+      "max_rss_kib": 2560,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "R7",
+      "wall_ns": 4616538109,
+      "user_s": 4.22,
+      "system_s": 0.38,
+      "max_rss_kib": 4352,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "G3",
+      "wall_ns": 4140662243,
+      "user_s": 3.82,
+      "system_s": 0.31,
+      "max_rss_kib": 2816,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 2,
+      "threads": 1,
+      "engine": "Blood",
+      "wall_ns": 898330384,
+      "user_s": 0.56,
+      "system_s": 0.32,
+      "max_rss_kib": 2816,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "G3",
+      "wall_ns": 4116694726,
+      "user_s": 3.8,
+      "system_s": 0.31,
+      "max_rss_kib": 2816,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "Blood",
+      "wall_ns": 914126219,
+      "user_s": 0.58,
+      "system_s": 0.33,
+      "max_rss_kib": 2816,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    },
+    {
+      "round": 3,
+      "threads": 1,
+      "engine": "R7",
+      "wall_ns": 4625748862,
+      "user_s": 4.26,
+      "system_s": 0.35,
+      "max_rss_kib": 4352,
+      "file_bytes": 551442433,
+      "output_bytes": 551442433,
+      "output_sha256": "f4a6c210ceaeba1d0ccc93ca8f83a77fbfac6fd35007f380ae5c01e9ae1df62c"
+    }
+  ]
+}

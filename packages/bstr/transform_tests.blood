@@ -1,0 +1,58 @@
+namespace bstr
+
+test "in-place and owned operations" {
+    let s = repeatn(b"aBC\xff", 17)
+    let lower = to_ascii_lowercase(s)
+    assert equal(lower, repeatn(b"abc\xff", 17))
+    assert equal(to_ascii_uppercase(s), repeatn(b"ABC\xff", 17))
+    reverse_chars(mut s.slice_mut(0, 68))
+    assert equal(s, repeatn(b"\xffCBa", 17))
+    assert equal(replace("abc", "", "!"), "!a!b!c!")
+    assert equal(replacen("aaaa", "aa", "x", 1), "xaa")
+    assert repeatn("", std.u64.MAX).is_empty()
+}
+
+test "bounded replacement across delimiter mask and chunk boundaries" {
+    let data = repeatn("=xyz==", 2049)
+    for value in ["", "=", " = ", "abcd", "abcde"] {
+        for n in [0u64, 1, 16, 2048, 2049, 2050, 5000, std.u64.MAX] {
+            let want = std.bytes.Bytes.new()
+            let done: u64 = 0
+            for b in data.view_of() {
+                if b == '=' && done < n {
+                    want.push_bytes(value)
+                    done += 1
+                } else { want.push_byte(b) }
+            }
+            assert equal(replacen(data, "=", value, n), want)
+            let out = std.bytes.Bytes.new()
+            out.push_str("prefix")
+            replacen_into(data, "=", value, n, mut out)
+            assert equal(out.view_range(6, out.len()), want)
+        }
+    }
+}
+
+test "replacement widths, sparse delimiters and vector tails" {
+    for n in [127u64, 128, 129, 159, 160, 161, 4097] {
+        for spacing in [1u64, 2, 31, 32, 33, 127, 128, 129, 2000, 65535] {
+            let input = std.bytes.Bytes.zeroed(n)
+            for i in 0..n {
+                if (n - 1 - i) % spacing == 0 { input.set(i, '=') }
+            }
+            for to in ["", "X", "YZ", " = ", "ABCD"] {
+                let expected = std.bytes.Bytes.new()
+                for b in input.view_of() {
+                    if b == '=' { expected.push_str(to) }
+                    else { expected.push_byte(b) }
+                }
+                assert equal(replace(input, "=", to), expected)
+                let out = std.bytes.Bytes.new()
+                out.push_str("key")
+                replace_into(input, "=", to, mut out)
+                assert equal(out.view_range(0, 3), "key")
+                assert equal(out.view_range(3, out.len()), expected)
+            }
+        }
+    }
+}

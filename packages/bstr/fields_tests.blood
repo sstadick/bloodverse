@@ -1,0 +1,40 @@
+namespace bstr
+
+test "unicode whitespace and custom separators" {
+    assert equal(trim("　z "), "z")
+    assert equal(trim_with(b"\xffa\xff", { c => c == 0xfffd }), "a")
+    let it = fields("  a　 é \r\n")
+    if it.next() is .Some(v) { assert equal(v, "a") } else { assert false }
+    if it.next() is .Some(v) { assert equal(v, "é") } else { assert false }
+    assert it.next().is_none()
+    let total: u64 = 0
+    fields_with("x,y,,z", { c => c == ',' }) { part => total += part.len() }
+    assert total == 3
+}
+
+test "mask boundaries and alternating custom predicates match scalar fields" {
+    let data = std.bytes.Bytes.new()
+    for i in 0..65 {
+        for j in 0..i { data.push_byte('a') }
+        data.push_str("　z q\t")
+        data.push_bytes(b"\xe1\x80\x00\xc2k\xe2 ")
+        data.push_str("y\x0b,\nα β\n")
+    }
+    for i in 0..64 {
+        let slice = data.view_of()[i..]
+        let reference = fields(slice)
+        let fast = fields(slice)
+        let n: u64 = 0
+        loop {
+            let want = reference.next_with(is_whitespace)
+            let got = if n % 13 == 12 { fast.next_with(is_whitespace) } else { fast.next() }
+            if want is .Some(v) {
+                if got is .Some(a) { assert equal(a, v) } else { assert false }
+            } else {
+                assert got.is_none() && fast.next().is_none()
+                break
+            }
+            n += 1
+        }
+    }
+}

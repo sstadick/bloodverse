@@ -1,0 +1,154 @@
+namespace rebar_bench
+
+@derive(Copy)
+priv enum Invalid { Input }
+
+// Each packet contains one benchmark, delimited by key, decimal byte
+// length and value. The value may contain colons, newlines or arbitrary bytes.
+priv struct Input {
+    priv model: [u8]
+    priv text: [u8]
+    priv patterns: Vec<std.bytes.Bytes>
+    priv iters: u64 = 0
+    priv warm_iters: u64 = 0
+    priv time: u64 = 0
+    priv warm_time: u64 = 0
+}
+
+priv fn part(raw: [u8], mut at: u64) -> [u8] from { raw } fails { Invalid } {
+    let start = at
+    at = std.bytes.find_byte(raw, start, raw.len(), ':')
+    if at == raw.len() { fail Invalid.Input }
+    at += 1
+    raw[start..at - 1]
+}
+
+priv fn parse(raw: [u8]) -> Input from { raw } fails { Invalid } {
+    let b = Input { model: b"", text: b"", patterns: [] }
+    let at: u64 = 0
+    while at < raw.len() {
+        let key = part(raw, mut at)?
+        let size = bstr.parse_u64(part(raw, mut at)?) ?? fail Invalid.Input
+        if size >= raw.len() - at || raw[at + size] != '\n' { fail Invalid.Input }
+        let value = raw[at..at + size]
+        at += size + 1
+        if bstr.equal(key, "model") { b.model = value }
+        else if bstr.equal(key, "haystack") { b.text = value }
+        else if bstr.equal(key, "pattern") { b.patterns.push(bstr.unescape_bytes(value)) }
+        else if bstr.equal(key, "max-iters") { b.iters = bstr.parse_u64(value) ?? fail Invalid.Input }
+        else if bstr.equal(key, "max-warmup-iters") { b.warm_iters = bstr.parse_u64(value) ?? fail Invalid.Input }
+        else if bstr.equal(key, "max-time") { b.time = bstr.parse_u64(value) ?? fail Invalid.Input }
+        else if bstr.equal(key, "max-warmup-time") { b.warm_time = bstr.parse_u64(value) ?? fail Invalid.Input }
+    }
+    if b.patterns.len() == 0 { fail Invalid.Input }
+    b
+}
+
+// Use the public one-shot operations on each remainder for byte scans
+// and memmem/oneshot. Only the prebuilt modes retain prepared patterns.
+@inline(always)
+priv fn count(input: [u8], width: u64, reverse: bool, search: [u8] -> i64) -> u64 {
+    let s = input
+    let n: u64 = 0
+    loop {
+        let pos = search(s)
+        if pos < 0 { return n }
+        n += 1
+        if reverse { s = s[..pos.to_u64()] }
+        else { s = s[pos.to_u64() + width..] }
+    }
+}
+
+@derive(Copy)
+priv struct Sample { priv elapsed: u64, priv total: u64 }
+
+// Each sample times one complete traversal. Only serialize after timing.
+@inline(always)
+priv fn measure(b: Input, verify: bool, op: u64 -> u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let samples: Vec<Sample> = []
+    for pass in 0..2 {
+        let warm = pass == 0
+        if warm && verify { continue }
+        let limit = if warm { b.warm_iters } else if verify { 1u64 } else { b.iters }
+        let budget = if warm { b.warm_time } else { b.time }
+        let begin = std.perf.now_ns()
+        for i in 0..limit {
+            let t = std.perf.now_ns()
+            let total = op(std.u64.black_box(0)).black_box()
+            let elapsed = std.perf.now_ns() - t
+            if !warm { samples.push(Sample { elapsed: if verify { 0 } else { elapsed }, total }) }
+            if std.perf.now_ns() - begin >= budget { break }
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    for value in samples {
+        out.push_u64(value.elapsed)
+        out.push_byte(',')
+        out.push_u64(value.total)
+        out.push_byte('\n')
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+priv fn run(b: Input, mode: str, verify: bool) needs { std.sys.Stdio } fails { std.sys.IoError, Invalid } {
+    let h = b.text
+    let k = b.patterns.len()
+    if bstr.equal(b.model, "count-bytes") {
+        for p in b.patterns { if p.len() != 1 { fail Invalid.Input } }
+        let x = b.patterns[0].view_of()[0]
+        let y = if k >= 2 { b.patterns[1].view_of()[0] } else { 0u8 }
+        let z = if k >= 3 { b.patterns[2].view_of()[0] } else { 0u8 }
+        if k == 1 && mode == "memchr-oneshot" {
+            measure(b, verify, { start => count(h[start..], 1, false, { s => bstr.memchr(x, s) }) })?
+        } else if k == 1 && mode == "memrchr" {
+            measure(b, verify, { start => count(h[start..], 1, true, { s => bstr.memrchr(x, s) }) })?
+        } else if k == 2 && mode == "memchr2" {
+            measure(b, verify, { start => count(h[start..], 1, false, { s => bstr.memchr2(x, y, s) }) })?
+        } else if k == 2 && mode == "memrchr2" {
+            measure(b, verify, { start => count(h[start..], 1, true, { s => bstr.memrchr2(x, y, s) }) })?
+        } else if k == 3 && mode == "memchr3" {
+            measure(b, verify, { start => count(h[start..], 1, false, { s => bstr.memchr3(x, y, z, s) }) })?
+        } else if k == 3 && mode == "memrchr3" {
+            measure(b, verify, { start => count(h[start..], 1, true, { s => bstr.memrchr3(x, y, z, s) }) })?
+        } else { fail Invalid.Input }
+    } else if bstr.equal(b.model, "count") {
+        let p = b.patterns[0].view_of()
+        if k != 1 || p.len() == 0 { fail Invalid.Input }
+        if mode == "memmem-oneshot" {
+            measure(b, verify, { start => count(h[start..], p.len(), false, { s => bstr.find(s, p) }) })?
+        } else if mode == "memmem-prebuilt" {
+            let f = bstr.finder(p)
+            measure(b, verify, { start => count(h[start..], p.len(), false, { s => f.find(s) }) })?
+        } else { fail Invalid.Input }
+    } else {
+        if mode != "memmem-prebuilt" { fail Invalid.Input }
+        let finders: Vec<bstr.Finder> = []
+        for p in b.patterns { finders.push(bstr.finder(p)) }
+        if bstr.equal(b.model, "needles-in-needles") {
+            measure(b, verify, { start =>
+                let total: u64 = 0
+                for i in start..k {
+                    for j in i..k { if finders[i].find(b.patterns[j]) >= 0 { total += 1 } }
+                }
+                total
+            })?
+        } else if bstr.equal(b.model, "needles-in-haystack") {
+            measure(b, verify, { start =>
+                let total: u64 = 0
+                for f in finders { if f.find(h[start..]) >= 0 { total += 1 } }
+                total
+            })?
+        } else { fail Invalid.Input }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 && !(args.len() == 2 && args[1] == "--verify") { return 1 }
+        let data = std.sys.Stdio.read_all_bytes(134217728) ?? return 1
+        let b = parse(data) ?? return 1
+        run(b, args[0], args.len() == 2) ?? return 1
+        0
+    }
+}

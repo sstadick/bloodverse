@@ -1,0 +1,170 @@
+namespace intervals_bench
+
+priv fn report(name: str, bytes: u64, reps: u64, a: Vec<u64>, b: Vec<u64>, check: u64)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let mine = a.clone()
+    let stock = b.clone()
+    mine.sort()
+    stock.sort()
+    let ours = mine[mine.len() / 2]
+    let other = stock[stock.len() / 2]
+    std.sys.Stdio.write_out("$name\t$bytes\t$reps\t$ours\t$other\t$check\n")?
+}
+
+priv fn data(n: u64, shape: str) -> Vec<intervals.Interval> {
+    let rng = std.rand.seeded(82191 + n)
+    let rows = Vec.with_capacity<intervals.Interval>(n)
+    for i in 0..n {
+        let begin = if shape == "ties" { rng.below(64).to_u32() } else { rng.below(1000000).to_u32() }
+        let x = intervals.Interval {
+            sequence: rng.below(8).to_u32(), begin,
+            end: begin + rng.below(1000).to_u32() + 1, tag: i.to_u32()
+        }
+        rows.push(x)
+    }
+    if shape == "ordered" { rows.sort_unstable() }
+    rows
+}
+
+priv fn time_sort(input: Vec<intervals.Interval>, mut dest: Vec<intervals.Interval>, reps: u64, mode: u64) -> u64 {
+    let elapsed: u64 = 0
+    let scratch = radix.Scratch.new()
+    if mode == 4 {
+        dest.clear()
+        dest.append_copy(input)
+        let warm = dest.slice_mut(0, input.len())
+        scratch.sort_by(mut warm, { x => x.begin.to_u64() })
+    }
+    for i in 0..reps {
+        dest.clear()
+        dest.append_copy(input)
+        let n = dest.len()
+        let start = std.perf.now_ns()
+        let slice = dest.slice_mut(0, n)
+        if mode == 0 { intervals.sort(mut slice) }
+        else if mode == 1 { std.slice.sort_unstable(mut slice) }
+        else if mode == 2 { radix.sort_by(mut slice, { x => x.begin.to_u64() }) }
+        else if mode == 4 { scratch.sort_by(mut slice, { x => x.begin.to_u64() }) }
+        else { std.slice.sort_by_key(mut slice, { x => x.begin.to_u64() }) }
+        elapsed += std.perf.now_ns() - start
+        let _ = dest[n / 2].tag.to_u64().black_box()
+    }
+    elapsed
+}
+
+priv fn sorting(n: u64, reps: u64, shape: str, mode: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let input = data(n, shape)
+    let left = Vec.with_capacity<intervals.Interval>(n)
+    let right = Vec.with_capacity<intervals.Interval>(n)
+    let a: Vec<u64> = []
+    let b: Vec<u64> = []
+    for i in 0..9 {
+        if i % 2 == 0 {
+            a.push(time_sort(input, mut left, reps, mode))
+            b.push(time_sort(input, mut right, reps, mode + 1))
+        } else {
+            b.push(time_sort(input, mut right, reps, mode + 1))
+            a.push(time_sort(input, mut left, reps, mode))
+        }
+        for j in 0..n { assert left[j] == right[j] }
+    }
+    let label = if mode == 0 { "sort" } else if mode == 4 { "reuse" } else { "key" }
+    report("$label-$shape-$n", n * 16, reps, a, b, left[n / 2].tag.to_u64())?
+}
+
+priv fn queries(index: intervals.Index, batch: [intervals.Interval], indexed: bool) -> u64 {
+    let sum: u64 = 0
+    for q in batch {
+        if indexed {
+            let cur = index.find(q.sequence, q.begin, q.end)
+            while cur.next() is .Some(x) { sum += x.tag.to_u64() + 1 }
+        } else {
+            for x in index.items() {
+                if intervals.overlap(x, q) { sum += x.tag.to_u64() + 1 }
+            }
+        }
+    }
+    sum
+}
+
+priv fn query_time(idx: intervals.Index, batch: [intervals.Interval], indexed: bool, expected: u64) -> u64 {
+    let start = std.perf.now_ns()
+    let sum = queries(idx, batch, indexed).black_box()
+    let result = std.perf.now_ns() - start
+    assert sum == expected
+    result
+}
+
+priv fn lookups(n: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let rows = data(n, "random")
+    let index = intervals.Index.build(move rows)
+    let batch = data(256, "random")
+    let check = queries(index, batch, false)
+    let a: Vec<u64> = []
+    let b: Vec<u64> = []
+    for i in 0..9 {
+        if i % 2 == 0 {
+            a.push(query_time(index, batch, true, check))
+            b.push(query_time(index, batch, false, check))
+        } else {
+            b.push(query_time(index, batch, false, check))
+            a.push(query_time(index, batch, true, check))
+        }
+    }
+    report("query-$n", n * 16, batch.len(), a, b, check)?
+}
+
+priv fn build_time(input: Vec<intervals.Interval>, indexed: bool, expected: Vec<intervals.Interval>) -> u64 {
+    let rows = input.clone()
+    let start = std.perf.now_ns()
+    if indexed {
+        let index = intervals.Index.build(move rows)
+        let elapsed = std.perf.now_ns() - start
+        assert index.items().len() == expected.len()
+        for i in 0..expected.len() { assert index.items()[i] == expected[i] }
+        elapsed
+    } else {
+        rows.sort_unstable()
+        let elapsed = std.perf.now_ns() - start
+        for i in 0..expected.len() { assert rows[i] == expected[i] }
+        elapsed
+    }
+}
+
+priv fn construction(n: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let input = data(n, "random")
+    let expected = input.clone()
+    expected.sort_unstable()
+    let a: Vec<u64> = []
+    let b: Vec<u64> = []
+    for i in 0..9 {
+        if i % 2 == 0 {
+            a.push(build_time(input, true, expected))
+            b.push(build_time(input, false, expected))
+        } else {
+            b.push(build_time(input, false, expected))
+            a.push(build_time(input, true, expected))
+        }
+    }
+    report("build-$n", n * 16, 1, a, b, expected[n / 2].tag.to_u64())?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            std.sys.Stdio.write_out("workload\tbytes\treps\tintervals_ns\tstd_ns\tcheck\n")?
+            sorting(65536, 1, "random", 2)?
+            sorting(65536, 1, "ties", 2)?
+            sorting(65536, 3, "random", 4)?
+            sorting(65536, 3, "ties", 4)?
+            sorting(128, 512, "random", 0)?
+            sorting(4096, 16, "random", 0)?
+            sorting(65536, 1, "random", 0)?
+            sorting(65536, 1, "ties", 0)?
+            sorting(65536, 1, "ordered", 0)?
+            construction(65536)?
+            lookups(65536)?
+            0
+        } catch { std.sys.IoError { .. } => 1 }
+    }
+}

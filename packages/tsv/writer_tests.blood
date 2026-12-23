@@ -1,0 +1,43 @@
+namespace tsv
+
+test "tab and decimal values agree with independent formatting" {
+    let out = std.bytes.Bytes.new()
+    let rng = std.rand.seeded(282)
+    for i in 0..10000 {
+        let n = if i < 1000 { i } else if i == 1000 { std.u64.MAX } else { rng.below(std.u64.MAX) }
+        let from = out.len()
+        tab_u64(mut out, n)
+        assert bstr.equal(out.view_range(from, out.len()), "\t$n")
+    }
+}
+
+test "decimal output around powers of ten and with zero-padded internal groups" {
+    let out = std.bytes.Bytes.new()
+    let rng = std.rand.seeded(1024)
+    let power: u64 = 1
+    for i in 1..20 {
+        power *= 10
+        for n in [power - 1, power, power + 1] {
+            out.clear()
+            tab_u64(mut out, n)
+            assert bstr.equal(out, "\t$n")
+        }
+        for j in 0..500 {
+            let n = rng.below(power)
+            out.clear()
+            tab_u64(mut out, n)
+            assert bstr.equal(out, "\t$n")
+        }
+    }
+}
+
+test "a final numeric field includes one tab and one newline" {
+    let text = std.bytes.Bytes.new()
+    text.push_str("name")
+    for n in [0u64, 1, 9, 10, 99, 100, 999, 1000, 12345678, 100000001, std.u64.MAX] {
+        let at = text.len()
+        end_row_u64(mut text, n)
+        assert bstr.equal(text.view_range(at, text.len()), "\t$n\n")
+    }
+    assert bstr.equal(text.view_range(0, 4), "name")
+}

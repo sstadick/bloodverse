@@ -1,0 +1,95 @@
+namespace cram
+
+priv linear enum Reference { Absent, File(faidx.Reader) }
+
+priv fn open_reference(path: str) -> Reference needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, bgzf.Error, Error } {
+    if path.is_empty() { return .Absent }
+    let fasta = faidx.Reader.open(path) catch {
+        faidx.Error.Unknown | faidx.Error.Index | faidx.Error.Bounds | faidx.Error.Data | faidx.Error.NoQuality =>
+            fail Error.Reference
+        e => fail e
+    }
+    .File(fasta)
+}
+
+priv fn close_reference(move src: Reference) needs { std.sys.Fs } {
+    match move src { .File(r) => r.close_quiet(), .Absent => () }
+}
+
+priv fn fetch(mut src: Reference, name: [u8], start: u64, end: u64, mut data: std.bytes.Bytes)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, bgzf.Error, Error } {
+    if start > end || end - start > MAX_DATA { fail Error.Limit }
+    match move std.mem.replace(mut src, Reference.Absent) {
+        .Absent => fail Error.Reference
+        .File(r) => {
+            defer close_reference(std.mem.replace(mut src, Reference.File(r)))
+            r.fetch(name, start, end, mut data) catch {
+                faidx.Error.Unknown | faidx.Error.Index | faidx.Error.Bounds | faidx.Error.Data | faidx.Error.NoQuality =>
+                    fail Error.Reference
+                e => fail e
+            }
+        }
+    }
+    if data.len() != end - start { fail Error.Reference }
+    let seq = data.slice_mut(0, end - start)
+    bstr.make_ascii_uppercase(mut seq)
+}
+
+@derive(Copy)
+priv struct Window { priv start: u64 = NONE, priv end: u64 = 0, priv offset: u64 = 0 }
+
+priv struct Windows {
+    priv sequence: std.bytes.Bytes
+    priv scratch: std.bytes.Bytes
+    priv ranges: Vec<Window>
+}
+
+priv fn windows() -> Windows {
+    Windows { sequence: std.bytes.Bytes.new(), scratch: std.bytes.Bytes.new(), ranges: [] }
+}
+
+// Only multi-reference slices require a first pass. Run the same field
+// decoder to calculate spans, then rewind each shared content cursor once.
+priv fn fetch_multi(mut w: Windows, mut src: Reference, h: seqair.Header, slice: Slice,
+    m: Map, mut b: Blocks, mut x: Scratch, groups: Vec<Vec<u8>>) needs { std.sys.Fs, std.sys.Stdio }
+    fails { Error, std.sys.IoError, bgzf.Error } {
+    w.ranges.clear()
+    if h.len() > MAX_DATA / 24 { fail Error.Limit }
+    w.ranges.reserve(h.len())
+    for i in 0..h.len() { w.ranges.push(Window {}) }
+    let prev = slice.start
+    for i in 0..slice.count {
+        let p = begin_record(m, mut b, slice, mut prev, i, h.len(), mut x)?
+        let (span, _) = finish_record(m, mut b, p, mut x, b"", 0, true, groups)?
+        if p.row.tid < 0 || (p.row.flags & 4) != 0 { continue }
+        let id = p.row.tid.to_u64()
+        let start = p.row.pos.to_u64()
+        let end = std.num.min(h.length(id).to_u64(), start + std.num.max(1u64, span))
+        if start > end { fail Error.Reference }
+        w.ranges[id].start = std.num.min(w.ranges[id].start, start)
+        w.ranges[id].end = std.num.max(w.ranges[id].end, end)
+    }
+    rewind(mut b)
+    for id in 0..h.len() {
+        let range = w.ranges[id]
+        if range.start == NONE { continue }
+        if range.end - range.start > MAX_DATA - w.sequence.len() { fail Error.Limit }
+        fetch(mut src, h.name(id), range.start, range.end, mut w.scratch)?
+        w.ranges[id].offset = w.sequence.len()
+        w.sequence.push_bytes(w.scratch)
+    }
+}
+
+priv fn fetch_single(mut w: Windows, mut src: Reference, h: seqair.Header, slice: Slice, id: u64, start: u64)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Error, std.sys.IoError, bgzf.Error } {
+    let end = h.length(id).to_u64()
+    if slice.span > 0 { end = std.num.min(end, start + slice.span.to_u64()) }
+    if start > end { fail Error.Reference }
+    fetch(mut src, h.name(id), start, end, mut w.sequence)?
+    let zero: [u8; 16] = [0; 16]
+    if !bstr.equal(slice.digest, zero) {
+        let digest = std.crypto.md5(w.sequence)
+        if !bstr.equal(slice.digest, digest) { fail Error.Reference }
+    }
+}

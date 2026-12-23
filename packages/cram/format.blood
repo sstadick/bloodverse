@@ -1,0 +1,221 @@
+namespace cram
+
+/// Errors for a CRAM stream, its index or an incompatible reference.
+@derive(Copy, Eq, Show)
+pub enum Error { Invalid, Truncated, Checksum, Unsupported, Limit, Reference, Index, MissingIndex, InvalidRegion, Unsorted }
+
+/// Select the fields to materialize. All returns a full record. Bases
+/// omits auxiliary fields. Sequence also reports missing qualities (255).
+/// NamedSpans additionally omits the sequence.
+/// Spans additionally replaces the query name with "*". All modes retain
+/// CIGAR, flags, mapping quality, positions and mate coordinates.
+@derive(Copy, Eq)
+pub enum Fields { All, Bases, Sequence, NamedSpans, Spans }
+
+@inline
+priv fn spans(fields: Fields) -> bool { fields == .Spans || fields == .NamedSpans }
+
+priv const MAX_DATA: u64 = 268435456
+priv const MAX_RECORD: u64 = 16777216
+priv const NONE: u64 = std.u64.MAX
+
+@derive(Copy)
+priv struct Input { priv data: [u8], priv at: u64 = 0 }
+
+@inline(always)
+priv fn byte(mut s: Input) -> u8 fails { Error } {
+    if s.at >= s.data.len() { fail Error.Truncated }
+    let b = s.data[s.at]
+    s.at += 1
+    b
+}
+
+@inline
+priv fn take(mut s: Input, n: u64) -> u64 fails { Error } {
+    let start = s.at
+    if n > s.data.len() - start { fail Error.Truncated }
+    s.at += n
+    start
+}
+
+@inline
+priv fn little(mut s: Input) -> u32 fails { Error } {
+    let at = take(mut s, 4)?
+    std.bytes.load_u32_le(s.data, at)
+}
+
+@inline
+priv fn itf8(mut s: Input) -> i32 fails { Error } {
+    let b = byte(mut s)?.to_u32()
+    if b < 128 { return b.to_i32() }
+    if b < 192 { return (((b & 63) << 8) | byte(mut s)?.to_u32()).to_i32() }
+    let v = b & (if b < 224 { 31u32 } else { 15u32 })
+    v = (v << 8) | byte(mut s)?.to_u32()
+    v = (v << 8) | byte(mut s)?.to_u32()
+    if b >= 224 { v = (v << 8) | byte(mut s)?.to_u32() }
+    if b >= 240 { v = (v << 4) | (byte(mut s)?.to_u32() & 15) }
+    v.to_i32()
+}
+
+@inline
+priv fn size(mut s: Input) -> u64 fails { Error } {
+    let n = itf8(mut s)?
+    if n < 0 { fail Error.Invalid }
+    n.to_u64()
+}
+
+priv fn ltf8(mut s: Input) -> u64 fails { Error } {
+    let first = byte(mut s)?
+    let count: u64 = 0
+    let mask: u8 = 128
+    while (first & mask) != 0 { mask >>= 1; count += 1 }
+    let value = if count >= 7 { 0u64 } else { (first & (mask - 1)).to_u64() }
+    for i in 0..count { value = (value << 8) | byte(mut s)?.to_u64() }
+    if value > 9223372036854775807 { fail Error.Invalid }
+    value
+}
+
+priv struct Container {
+    priv address: u64
+    priv length: u64
+    priv records: u64
+    priv blocks: u64
+    priv landmarks: Vec<u64>
+    priv eof: bool
+}
+
+// The longest fixed part of a v3 header is 52 bytes. Inspect that
+// first to bound the variable-length landmark list before reading it.
+priv fn container(mut input: io.Reader) -> Container needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, Error } {
+    let address = input.position()
+    let head = Input { data: input.peek(52)? }
+    let length = little(mut head)?.to_u64()
+    let tid = itf8(mut head)?
+    let pos = itf8(mut head)?
+    let _ = itf8(mut head)?
+    let records = size(mut head)?
+    let _ = ltf8(mut head)?
+    let _ = ltf8(mut head)?
+    let blocks = size(mut head)?
+    let n = size(mut head)?
+    if tid < -2 || length > MAX_DATA || n > MAX_DATA / 8 || records > MAX_DATA / 32 { fail Error.Limit }
+    if n > length || n > blocks || blocks > length / 9 { fail Error.Invalid }
+    let header = head.at
+    let c = Input { data: input.peek(header + 5 * n + 4)?, at: header }
+    let landmarks: Vec<u64> = []
+    for i in 0..n {
+        let mark = size(mut c)?
+        if mark >= length || (i > 0 && mark <= landmarks[i - 1]) { fail Error.Invalid }
+        landmarks.push(mark)
+    }
+    let crc = deflate.crc32(0, c.data[..c.at])
+    if little(mut c)? != crc { fail Error.Checksum }
+    let used = c.at
+    input.consume(used)
+    if input.peek(length)?.len() != length { fail Error.Truncated }
+    let eof = records == 0 && tid == -1 && pos == 0x454f46
+    Container { address, length, records, blocks, landmarks, eof }
+}
+
+priv struct Codec { priv gzip: deflate.Decompressor, priv entropy: cramcodecs.Decoder }
+priv fn new_codec() -> Codec {
+    Codec { gzip: deflate.Decompressor.new(), entropy: cramcodecs.Decoder.new(MAX_DATA) }
+}
+
+priv struct Block {
+    priv id: i32 = 0
+    priv kind: u8 = 0
+    priv data: Vec<u8>
+    priv at: u64 = 0
+}
+
+priv struct Blocks {
+    priv parts: Vec<Block>
+    priv used: u64 = 0
+    priv length: u64 = 0
+    priv core: u64 = 0
+    priv bit: u64 = 0
+}
+
+priv fn read_block(mut c: Input, mut codec: Codec, mut out: Block, remaining: u64,
+    skip: [i32], embedded: i32) needs { cramcodecs.External } fails { Error } {
+    let start = c.at
+    let method = byte(mut c)?
+    let kind = byte(mut c)?
+    if kind > 5 || kind == 3 { fail Error.Invalid }
+    let id = itf8(mut c)?
+    let compressed = size(mut c)?
+    let length = size(mut c)?
+    if length > remaining { fail Error.Limit }
+    let at = take(mut c, compressed)?
+    let crc = deflate.crc32(0, c.data[start..c.at])
+    if little(mut c)? != crc { fail Error.Checksum }
+    let data = c.data[at..at + compressed]
+    out.id = id
+    out.kind = kind
+    out.at = 0
+    out.data.clear()
+    if method == 0 && compressed != length { fail Error.Invalid }
+    if length == 0 { return }
+    // The CRC above also covers streams that no selected field uses.
+    if kind == 4 && (embedded < 0 || id != embedded) && omitted(skip, id) { return }
+    if method == 0 {
+        out.data.push_bytes(data)
+    } else if method == 1 {
+        let n = codec.gzip.decompress(.Gzip, data, length, mut out.data) catch { _ => fail Error.Invalid }
+        if length != n { fail Error.Invalid }
+    } else {
+        codec.entropy.decode_with(method, data, length, mut out.data) catch {
+            cramcodecs.Error.Unsupported => fail Error.Unsupported
+            cramcodecs.Error.Truncated => fail Error.Truncated
+            cramcodecs.Error.Limit => fail Error.Limit
+            cramcodecs.Error.Invalid => fail Error.Invalid
+        }
+    }
+}
+
+priv fn rewind(mut blocks: Blocks) {
+    blocks.bit = 0
+    for i in 0..blocks.used { blocks.parts[i].at = 0 }
+}
+
+priv fn push_block(mut c: Input, mut codec: Codec, mut blocks: Blocks,
+    skip: [i32], embedded: i32) needs { cramcodecs.External } fails { Error } {
+    let i = blocks.used
+    if i >= 65536 { fail Error.Limit }
+    if i == blocks.parts.len() { blocks.parts.push(Block { data: [] }) }
+    read_block(mut c, mut codec, mut blocks.parts[i], MAX_DATA - blocks.length, skip, embedded)?
+    blocks.length += blocks.parts[i].data.len()
+    blocks.used += 1
+}
+
+@derive(Copy)
+priv struct Slice {
+    priv tid: i32
+    priv start: i64
+    priv span: i64
+    priv count: u64
+    priv counter: u64
+    priv blocks: u64
+    priv embedded: i32
+    priv digest: [u8; 16]
+}
+
+priv fn slice_header(data: [u8]) -> Slice fails { Error } {
+    let s = Input { data }
+    let tid = itf8(mut s)?
+    let start = itf8(mut s)?.to_i64()
+    let span = itf8(mut s)?.to_i64()
+    let count = size(mut s)?
+    let counter = ltf8(mut s)?
+    let blocks = size(mut s)?
+    let ids = size(mut s)?
+    if tid < -2 || ids > data.len() || ids > blocks || blocks == 0 { fail Error.Invalid }
+    if count > MAX_DATA / 96 || blocks > 65535 { fail Error.Limit }
+    for i in 0..ids { let _ = itf8(mut s)? }
+    let embedded = itf8(mut s)?
+    let digest: [u8; 16] = [0; 16]
+    for i in 0..16 { digest[i] = byte(mut s)? }
+    Slice { tid, start, span, count, counter, blocks, embedded, digest }
+}

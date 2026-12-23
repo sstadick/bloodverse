@@ -1,0 +1,153 @@
+namespace bgzf
+
+// Workers own their compressor and both buffers. The parent alone writes
+// the completed blocks to the stream, in input order.
+priv struct Slot {
+    priv codec: deflate.Compressor
+    priv data: std.bytes.Bytes
+    priv encoded: Vec<u8>
+}
+
+/// Streaming BGZF writer with reusable storage. Close to complete the last
+/// block and append the canonical EOF marker.
+pub linear struct Writer {
+    priv output: io.Writer
+    priv slots: Vec<Slot>
+    priv ready: u64 = 0
+}
+
+/// Take ownership of a destination, including a staged or stdout writer.
+/// Compression levels range from zero (stored) to nine.
+pub fn Writer.new(move output: io.Writer, level: u8) -> Writer
+    needs { std.sys.Fs, std.tasks.Tasks } fails { deflate.Error } {
+    Writer.parallel(move output, level, 1)?
+}
+
+/// Batch up to workers blocks at a time, bounded by the Blood task pool.
+/// Zero selects the pool width. Buffers grow only as needed.
+pub fn Writer.parallel(move output: io.Writer, level: u8, workers: u64) -> Writer
+    needs { std.sys.Fs, std.tasks.Tasks } fails { deflate.Error } {
+    let count = workers
+    if workers != 1 {
+        let width = std.tasks.Tasks.width()
+        count = if workers == 0 { width } else { std.num.min(width, workers) }
+        count = std.num.max(count, 1)
+    }
+    let slots = Vec.with_capacity<Slot>(count)
+    for i in 0..count {
+        let codec = deflate.Compressor.new(level) catch { e => { output.abort(); fail e } }
+        slots.push(Slot { codec, data: std.bytes.Bytes.new(), encoded: [] })
+    }
+    Writer { output, slots }
+}
+
+/// Create a new file or truncate an existing one.
+pub fn Writer.create(path: str, level: u8) -> Writer
+    needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, deflate.Error } {
+    if level > 9 { fail deflate.Error.InvalidLevel }
+    let output = io.Writer.create(path)?
+    Writer.new(move output, level)?
+}
+
+priv fn encode_slot(mut slot: Slot) {
+    encode_block(mut slot.codec, slot.data, mut slot.encoded)
+    slot.data.clear()
+}
+
+priv fn drain(mut w: Writer) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    if w.ready == 0 { return }
+    if w.ready == 1 {
+        encode_slot(mut w.slots[0])
+    } else {
+        let batch = w.slots.slice_mut(0, w.ready)
+        std.tasks.par_for_chunks_mut<Slot>(mut batch, 1) { _, mut chunk =>
+            encode_slot(mut chunk[0])
+        }
+    }
+    for i in 0..w.ready { w.output.write(w.slots[i].encoded)? }
+    w.ready = 0
+}
+
+// Preserve the partially filled block while draining earlier full ones.
+priv fn drain_full(mut w: Writer) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    if w.ready == 0 { return }
+    let partial = w.ready
+    drain(mut w)?
+    w.slots.swap(0, partial)
+}
+
+/// Virtual offset for the next byte. Complete any queued full blocks
+/// before reporting the compressed position.
+pub fn Writer.tell(mut w: Writer) -> u64
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Error } {
+    drain_full(mut w)?
+    virtual_offset(w.output.position(), w.slots[0].data.len())?
+}
+
+/// Seal the current block if necessary so the next n bytes fit together.
+/// Call this before recording a virtual offset for a contiguous record.
+pub fn Writer.reserve_record(mut w: Writer, n: u64)
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Error } {
+    if n > PAYLOAD { fail Error.Size }
+    if n > PAYLOAD - w.slots[w.ready].data.len() {
+        w.ready += 1
+        if w.ready == w.slots.len() { drain(mut w)? }
+    }
+}
+
+// Direct single-worker path for full blocks that need no prefix.
+priv fn direct(mut slot: Slot, input: [u8]) {
+    encode_block(mut slot.codec, input, mut slot.encoded)
+}
+
+/// Append bytes across any number of blocks. The sequential writer
+/// encodes complete blocks directly from the caller's buffer.
+pub fn Writer.write(mut w: Writer, bytes: [u8])
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let at: u64 = 0
+    while at < bytes.len() {
+        let room = PAYLOAD - w.slots[w.ready].data.len()
+        if room == PAYLOAD && bytes.len() - at >= PAYLOAD && w.slots.len() == 1 {
+            direct(mut w.slots[0], bytes[at..at + PAYLOAD])
+            w.output.write(w.slots[0].encoded)?
+            at += PAYLOAD
+            continue
+        }
+        let n = std.num.min(bytes.len() - at, room)
+        w.slots[w.ready].data.push_bytes(bytes[at..at + n])
+        at += n
+        if n == room {
+            w.ready += 1
+            if w.ready == w.slots.len() { drain(mut w)? }
+        }
+    }
+}
+
+priv fn seal(mut w: Writer) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    if w.slots[w.ready].data.len() != 0 { w.ready += 1 }
+    drain(mut w)?
+}
+
+/// Finish the pending block and flush the underlying stream. No EOF is added.
+pub fn Writer.flush(mut w: Writer) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    seal(mut w)?
+    w.output.flush()?
+}
+
+/// Discard pending bytes and abort a staged destination.
+pub fn Writer.abort(move w: Writer) needs { std.sys.Fs } {
+    let Writer { output, slots: _, ready: _ } = move w
+    output.abort()
+}
+
+/// Append the final member and EOF marker, then close and commit the file.
+pub fn Writer.close(move w: Writer) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    try {
+        seal(mut w)?
+        w.output.write(EOF_BLOCK)?
+    } catch {
+        e => { w.abort(); fail e }
+    }
+    let Writer { output, slots: _, ready: _ } = move w
+    output.close()?
+}

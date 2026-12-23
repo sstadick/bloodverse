@@ -1,0 +1,79 @@
+namespace cram
+
+test "CRAI prefix maxima retain nested and repeated locations" {
+    let h = seqair.parse_header(b"@SQ\tSN:a\tLN:1000\n@SQ\tSN:b\tLN:500\n")?
+    let idx = parse_index(b"0\t30\t5\t256\t51\t17\r\n0\t1\t300\t123\t64\t48\n0\t1\t300\t123\t64\t48\n1\t100\t1\t600\t88\t219\n-1\t0\t1\t900\t5\t90\n")?
+    assert idx.len() == 4 && idx.has_bins(0) && idx.has_bins(1) && !idx.has_bins(2)
+    assert idx.may_overlap(0, 29, 30) && idx.may_overlap(0, 299, 300)
+    assert !idx.may_overlap(0, 300, 301) && !idx.may_overlap(0, 0, 0)
+    assert idx.may_overlap(1, 99, 100) && !idx.may_overlap(1, 98, 99)
+    assert !idx.may_overlap(2, 0, 1)
+    let cur = Cursor.new()
+    cur.fetch(h, idx, 0, 29, 30)?
+    assert cur.slices.len() == 2
+    assert cur.slices[0].container == 123 && cur.slices[1].container == 256
+    cur.fetch(h, idx, 0, 34, 35)?
+    assert cur.slices.len() == 1 && cur.slices[0].container == 123
+    cur.fetch(h, idx, 0, 299, 300)?
+    assert cur.slices.len() == 1
+    cur.fetch(h, idx, 0, 300, 301)?
+    assert cur.slices.len() == 0
+    cur.fetch(h, idx, 1, 99, 100)?
+    assert cur.slices.len() == 1
+    cur.fetch(h, idx, 1, 99, 99)?
+    assert cur.slices.len() == 0
+    let reversed = try cur.fetch(h, idx, 1, 10, 9)
+    let out = try cur.fetch(h, idx, 1, 499, 501)
+    let bad_id = try cur.fetch(h, idx, 2, 0, 1)
+    assert reversed is .Err(Error.InvalidRegion) && out is .Err(Error.InvalidRegion)
+    assert bad_id is .Err(Error.InvalidRegion)
+}
+
+test "CRAI rejects overflowing columns, partial rows and conflicting sizes" {
+    let inputs: Vec<str> = [
+        "0\t1\t2\t40\t1", "0\t1\t2\t40\t1\t1\t1", "0\t0\t2\t40\t1\t1",
+        "-2\t1\t2\t40\t1\t1", "0\t1\t2\t40\t1\t0", "0\t1\t2\t25\t1\t1",
+        "0\t1\t2\t9223372036854775808\t1\t1", "0\t4294967295\t2\t40\t1\t1",
+        "0\t1\t2\t40\t268435455\t2", "2147483648\t1\t2\t40\t1\t1"
+    ]
+    for entry in inputs {
+        let result = try parse_index(entry)
+        assert result is .Err(Error.Index)
+    }
+    let idx = parse_index(b"0\t1\t3\t40\t100\t8\n0\t1\t3\t40\t100\t9")?
+    let h = seqair.parse_header(b"@SQ\tSN:x\tLN:99\n")?
+    let cur = Cursor.new()
+    let conflict = try cur.fetch(h, idx, 0, 0, 2)
+    assert conflict is .Err(Error.Index)
+}
+
+test "field projection retains external streams shared with a required series" {
+    let m = empty_map(.Spans)
+    m.descriptors.push(Encoding { kind: 1, id: 100 })
+    m.descriptors.push(Encoding { kind: 1, id: 100 })
+    m.descriptors.push(Encoding { kind: 5, id: 55 })
+    m.descriptors.push(Encoding { kind: 1, id: 200 })
+    m.descriptors.push(Encoding { kind: 1, id: 200 })
+    m.descriptors.push(Encoding { kind: 4, length: 4, value: 5 })
+    m.series[BA] = 1
+    m.series[BF] = 2
+    m.series[RN] = 3
+    m.tags.push(Tag { code: 0x415369, index: 6 })
+    select_fields(mut m)
+    assert m.series[BA] == 1 && m.series[BF] == 2
+    assert m.series[RN] == 0 && m.tags[0].index == 0
+    assert omitted(m.omit, 55) && omitted(m.omit, 200) && !omitted(m.omit, 100)
+}
+
+test "ITF8, LTF8 and short encodings" {
+    let c = Input { data: b"\x7f\x80\x80\xbf\xff\xc0\x40\x00\xe0\x20\x00\x00\xff\xff\xff\xff\x0f" }
+    for value in [127i32, 128, 16383, 16384, 2097152, -1] { assert itf8(mut c)? == value }
+    let past = try itf8(mut c)
+    assert past is .Err(Error.Truncated)
+    let d = Input { data: b"\x7f\x80\x80\xff\x7f\xff\xff\xff\xff\xff\xff\xff" }
+    assert ltf8(mut d)? == 127 && ltf8(mut d)? == 128
+    assert ltf8(mut d)? == 9223372036854775807
+    let bad = Input { data: b"\xfe\x10" }
+    let short = try ltf8(mut bad)
+    assert short is .Err(Error.Truncated)
+}

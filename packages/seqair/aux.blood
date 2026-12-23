@@ -1,0 +1,52 @@
+namespace seqair
+
+/// One BAM optional field. The two-byte name excludes kind. Data retains
+/// the NUL in a string or the element type and count in an array.
+@derive(Copy)
+pub struct AuxField {
+    pub name: [u8]
+    pub kind: u8
+    pub data: [u8]
+}
+
+/// Whether the name consists of a letter followed by a letter or digit.
+pub fn AuxField.valid_name(f: AuxField) -> bool {
+    f.name.len() == 2 && alpha(f.name[0]) && (alpha(f.name[1]) || (f.name[1] >= '0' && f.name[1] <= '9'))
+}
+
+/// Cursor over validated optional fields in their original order.
+@derive(Copy)
+pub struct AuxFields {
+    priv raw: [u8]
+    priv at: u64 = 0
+    priv escape: u64
+}
+
+/// Borrow the optional fields of a record. A CG array already expanded
+/// into the record's long CIGAR is omitted. Use aux() for the raw bytes.
+pub fn Record.aux_fields(r: Record) -> AuxFields {
+    let raw = r.aux()
+    let escape = if r.cigar_len > 65535 { r.cigar_at.to_u64() - 8 - (r.raw.len() - raw.len()) } else { raw.len() }
+    AuxFields { raw, escape }
+}
+
+/// Borrow the next field without decoding numeric values or allocating.
+pub fn AuxFields.next(mut it: AuxFields) -> Option<AuxField> {
+    let s = it.raw
+    let start = it.at
+    if start == it.escape && start < s.len() {
+        start += 8 + 4 * std.bytes.load_u32_le(s, start + 4).to_u64()
+    }
+    if start == s.len() { it.at = start; return .None }
+    // parse_record has checked all boundaries, terminators and array widths.
+    let kind = s[start + 2]
+    let value = start + 3
+    let n = match kind {
+        'Z' | 'H' => bstr.find_byte(s[value..], 0).to_u64() + 1
+        'B' => 5 + width(s[value]) * std.bytes.load_u32_le(s, value + 1).to_u64()
+        'A' => 1u64
+        _ => width(kind)
+    }
+    it.at = value + n
+    .Some(AuxField { name: s[start..start + 2], kind, data: s[value..value + n] })
+}

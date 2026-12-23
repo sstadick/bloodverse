@@ -1,0 +1,77 @@
+{
+  "time_utc": "2026-12-23T08:46:42.606924+00:00",
+  "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
+  "affinity": 7,
+  "engines": [
+    "blood",
+    "before",
+    "dispatch",
+    "sets",
+    "patterns",
+    "transforms"
+  ],
+  "suites": [
+    "substring",
+    "operations",
+    "byteset"
+  ],
+  "samples": 5,
+  "sample_ms": 4,
+  "fixtures_sha256": "c90230008595af4f1e509639684d4dd945eb65ea100a5a8362d472342655f823",
+  "driver_sha256": "9e0d26c34b767049c0aae23c436f9b1a09633e58ccb321dde0b093a800a83190",
+  "binaries": {
+    "before-operations": "1d95747e5fb0cc24c1afffd5f13c4aad54036c3e1e8ef33d7733befbd95dc7b0",
+    "before-search": "1d95747e5fb0cc24c1afffd5f13c4aad54036c3e1e8ef33d7733befbd95dc7b0",
+    "blood-operations": "67aa6eb603f5de33f79fc03ddfe6a72c4aecac134fe69e7a79935e580afea2c8",
+    "blood-search": "67aa6eb603f5de33f79fc03ddfe6a72c4aecac134fe69e7a79935e580afea2c8",
+    "dispatch-operations": "e7299e5d044d5ad7e455bdc2e39a1f767d1a4ef0abdce2e5b2fd9124c7626897",
+    "dispatch-search": "e7299e5d044d5ad7e455bdc2e39a1f767d1a4ef0abdce2e5b2fd9124c7626897",
+    "patterns-operations": "f391169f2db111315140b460c3e48dfd0fbead1c02e78cb5cf2b469c949e6381",
+    "patterns-search": "f391169f2db111315140b460c3e48dfd0fbead1c02e78cb5cf2b469c949e6381",
+    "sets-operations": "4c9bb402a713cccda19a9e2648a780e3812c3c0e82eae54b891f4d029f8ef3d8",
+    "sets-search": "4c9bb402a713cccda19a9e2648a780e3812c3c0e82eae54b891f4d029f8ef3d8",
+    "transforms-operations": "f96ac324c86602f9585a6d22ebc9d57a07a6e508c9dff5037216d02bc849de58",
+    "transforms-search": "f96ac324c86602f9585a6d22ebc9d57a07a6e508c9dff5037216d02bc849de58"
+  },
+  "build": {
+    "tools": {
+      "blood": "blood 0.0.19 (#5e13f0cd, store vintage #c0ae8ad1)"
+    },
+    "sources": {
+      "bloodverse/bench/bytes.blood": "ba66dd06d0bc85dc207a8c54aa45697d0a7f0c776cc7bb39e33c8793d93a1b49",
+      "bloodverse/bench/direct.blood": "8edf65850e7e883aa0d6f5606ab592ecd1d0cb468c3d91c0bb5c6c29c4c87094",
+      "bloodverse/bench/package.blood": "5fc402cdb535b7695a21c6a26106a82374c1827af5d9075ce7aadf08f4ae0d43",
+      "bloodverse/bench/write.blood": "b4939e01f2255eb04c1d54e1a317fc5345f9eab59a2485d474af870bd8668954",
+      "bloodverse/packages/bstr/byte_scan.blood": "2a83182d721e4b3d38a252017fafd5c35e46c57d9fdfb21e3303cf8a53eefbcc",
+      "bloodverse/packages/bstr/byteset.blood": "54b8e0ef99141c69dc0bfbaf16aa776bb37df6972fe45cd2e79294d67e637b2f",
+      "bloodverse/packages/bstr/decimal.blood": "8ab845b7495a20fed7466dd1376d1ef3cb0ff527cc5d1a4ff9a2a0bd9aba1863",
+      "bloodverse/packages/bstr/escape.blood": "2d6ee92ebc785484e3cea237c2f08e8d167959ea0ccb463c2c043bc91acdc471",
+      "bloodverse/packages/bstr/fields.blood": "eae8e68e1f702d6706cb5721ea1a88ecd252ff20c9baaea5170a4ac591d0af9f",
+      "bloodverse/packages/bstr/lines.blood": "d4e23887c0a808b5f1c54a8265969a68096afc1ca42bc5fdffe5b4a71834040e",
+      "bloodverse/packages/bstr/package.blood": "d5fcae2d127ac82d6b8edcd0a2851fc8b9ebb275b4e686e394074297dc38173e",
+      "bloodverse/packages/bstr/pattern.blood": "3c63443acde46f8c2086350fd4613c7370f01b065375fd714f3ce403e9e3309a",
+      "bloodverse/packages/bstr/search.blood": "79dfabddeb30fec3a217ad1102041d8e1f6e324d8c400acd2e1afd2fc104072d",
+      "bloodverse/packages/bstr/split.blood": "53c3fdc691dfc403c2a399b2da438021f486c76c80404e993b95ffe7c0ce901d",
+      "bloodverse/packages/bstr/transform.blood": "98c39e538a3c80e026b88d5092c5b44bbf23b72eb444f04879a4a6f6bf89963a",
+      "bloodverse/packages/bstr/utf8.blood": "cf723d4563ffb1a81a4b7a760bdfdc614db87e970494de7107a2886b777cd15c"
+    },
+    "binaries": {
+      "blood-search": "67aa6eb603f5de33f79fc03ddfe6a72c4aecac134fe69e7a79935e580afea2c8",
+      "before-search": "1d95747e5fb0cc24c1afffd5f13c4aad54036c3e1e8ef33d7733befbd95dc7b0",
+      "dispatch-search": "e7299e5d044d5ad7e455bdc2e39a1f767d1a4ef0abdce2e5b2fd9124c7626897",
+      "sets-search": "4c9bb402a713cccda19a9e2648a780e3812c3c0e82eae54b891f4d029f8ef3d8",
+      "patterns-search": "f391169f2db111315140b460c3e48dfd0fbead1c02e78cb5cf2b469c949e6381",
+      "transforms-search": "f96ac324c86602f9585a6d22ebc9d57a07a6e508c9dff5037216d02bc849de58",
+      "blood-operations": "67aa6eb603f5de33f79fc03ddfe6a72c4aecac134fe69e7a79935e580afea2c8",
+      "before-operations": "1d95747e5fb0cc24c1afffd5f13c4aad54036c3e1e8ef33d7733befbd95dc7b0",
+      "dispatch-operations": "e7299e5d044d5ad7e455bdc2e39a1f767d1a4ef0abdce2e5b2fd9124c7626897",
+      "sets-operations": "4c9bb402a713cccda19a9e2648a780e3812c3c0e82eae54b891f4d029f8ef3d8",
+      "patterns-operations": "f391169f2db111315140b460c3e48dfd0fbead1c02e78cb5cf2b469c949e6381",
+      "transforms-operations": "f96ac324c86602f9585a6d22ebc9d57a07a6e508c9dff5037216d02bc849de58"
+    }
+  },
+  "workloads": 267,
+  "csv_sha256": "6a3beb5bfbdd5ad62251fcf46c5679ba6182adb28132090693e98d295dc82ee5"
+}

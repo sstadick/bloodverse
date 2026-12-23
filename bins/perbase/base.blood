@@ -1,0 +1,124 @@
+namespace perbase
+
+priv fn column_names(o: Options) -> str {
+    if o.command == .Only { return "REF\tPOS\tEND\tDEPTH\n" }
+    if o.reference.is_empty() {
+        "REF\tPOS\tDEPTH\tA\tC\tG\tT\tN\tR\tY\tS\tW\tK\tM\tINS\tDEL\tREF_SKIP\tFAIL\tCOUNT_OF_MATE_RESOLUTIONS\tNEAR_MAX_DEPTH\n"
+    } else {
+        "REF\tPOS\tREF_BASE\tDEPTH\tA\tC\tG\tT\tN\tR\tY\tS\tW\tK\tM\tINS\tDEL\tREF_SKIP\tFAIL\tCOUNT_OF_MATE_RESOLUTIONS\tNEAR_MAX_DEPTH\n"
+    }
+}
+
+@inline(always)
+priv fn prefix(mut text: std.bytes.Bytes, name: [u8], pos: u32, start: u32, base: u64, reference: [u8]) {
+    text.push_bytes(name)
+    text.push_byte('\t')
+    bstr.push_u64(mut text, pos.to_u64() + base)
+    if reference.len() != 0 {
+        text.push_byte('\t')
+        text.push_byte(reference[(pos - start).to_u64()])
+    }
+}
+
+priv fn zero_rows(o: Options, job: intervals.Interval, name: [u8], reference: [u8], begin: u32, end: u32,
+    mut text: std.bytes.Bytes, mut started: bool, write: (mut std.bytes.Bytes) -> () fails E) fails E {
+    if begin >= end { return }
+    if !started { text.push_str(column_names(o)); started = true }
+    for pos in begin..end {
+        prefix(mut text, name, pos, job.begin, o.base, reference)
+        text.push_str("\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\tfalse\n")
+        if text.len() >= o.batch_size { write(mut text)?; text.clear() }
+    }
+}
+
+// For single-digit depth each of the five counts is also one digit.
+// When a single base accounts for a two-digit depth, both nonzero
+// fields have the same spelling. Write zero fields on either side.
+@inline(always)
+@overflow(wrap)
+priv fn write_counts(mut out: std.bytes.Bytes, row: Counts) {
+    let depth = row.values[0]
+    let a = row.values[1]
+    let c = row.values[2]
+    let g = row.values[3]
+    let t = row.values[4]
+    let n = row.values[5]
+    // Four repetitions of TAB and '0', packed little-endian.
+    let zeros: u64 = 0x3009300930093009
+    if depth < 10 {
+        out.push_u64_le(zeros + (depth << 8) + (a << 24) + (c << 40) + (g << 56))
+        out.push_u32_le(0x30093009 + (t.to_u32() << 8) + (n.to_u32() << 24))
+        return
+    }
+    if depth < 100 {
+        // The sum of all five counts is at most depth, so only one
+        // equality can hold here. Zero selects ordinary field formatting.
+        let index: u64 = (if a == depth { 1 } else { 0 }) | (if c == depth { 2 } else { 0 }) |
+            (if g == depth { 3 } else { 0 }) | (if t == depth { 4 } else { 0 }) | (if n == depth { 5 } else { 0 })
+        if index != 0 {
+            let d = depth.to_u32()
+            let field = 0x303009 + ((d / 10) << 8) + ((d % 10) << 16)
+            let at = out.len()
+            let both = field | 0x09000000
+            out.push_u32_le(both)
+            out.push_u64_le(0x0930093009300930)
+            out.truncate(at + 1 + 2 * index)
+            out.push_u32_le(both)
+            out.push_u64_le(0x0930093009300930)
+            out.truncate(at + 14)
+            return
+        }
+    }
+    for i in 0..6 { tsv.tab_u64(mut out, row.values[i]) }
+}
+
+priv fn write_column(o: Options, job: intervals.Interval, name: [u8], reference: [u8],
+    pos: u32, row: Counts, near: bool, mut next: u32, mut text: std.bytes.Bytes, mut started: bool,
+    write: (mut std.bytes.Bytes) -> () fails E) fails E {
+    if o.zeros && next < pos {
+        zero_rows(o, job, name, reference, next, pos, mut text, mut started, write)?
+    }
+    if !started { text.push_str(column_names(o)); started = true }
+    prefix(mut text, name, pos, job.begin, o.base, reference)
+    // Only a tie resolved by IUPAC can set R, Y, S, W, K or M.
+    // When the remaining event counts are also zero write one suffix.
+    if o.mate && o.strategy.tie == .Iupac {
+        for v in row.values { tsv.tab_u64(mut text, v) }
+        text.push_str(if near { "\ttrue\n" } else { "\tfalse\n" })
+    } else {
+        write_counts(mut text, row)
+        let events = row.values[12] | row.values[13] | row.values[14] | row.values[15] | row.values[16]
+        if events == 0 && !near {
+            text.push_str("\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\tfalse\n")
+        } else {
+            text.push_str("\t0\t0\t0\t0\t0\t0")
+            for i in 12..17 { tsv.tab_u64(mut text, row.values[i]) }
+            text.push_str(if near { "\ttrue\n" } else { "\tfalse\n" })
+        }
+    }
+    if text.len() >= o.batch_size { write(mut text)?; text.clear() }
+    next = pos + 1
+}
+
+priv fn format_bases(o: Options, job: intervals.Interval, store: pileup.Store, mut counter: pileup.Counter, mut scratch: pileup.Scratch,
+    mut groups: Groups, name: [u8], reference: [u8], mut text: std.bytes.Bytes, mut started: bool,
+    write: (mut std.bytes.Bytes) -> () fails E) fails E {
+    prepare(mut groups, store, o)
+    let next = job.begin
+    let near = (o.max_depth - o.max_depth / 100).to_u64()
+    if !groups.overlap || groups.pairs.len() != 0 {
+        // A fixed winner lets us mask the losing intersection once. Keep
+        // both reads in raw_depth for the near-limit flag.
+        store.summaries(job.begin, job.end, o.baseq, mut counter, { i => selection(groups, i) }, { pos, summary =>
+            write_column(o, job, name, reference, pos, as_counts(summary), summary.raw_depth() > near,
+                mut next, mut text, mut started, write)?
+        })?
+    } else {
+        store.columns(job.begin, job.end, mut scratch, { pos, entries =>
+            let row = summarize(mut groups, entries, o.baseq, o.strategy)
+            write_column(o, job, name, reference, pos, row, entries.len() > near,
+                mut next, mut text, mut started, write)?
+        })?
+    }
+    if o.zeros { zero_rows(o, job, name, reference, next, job.end, mut text, mut started, write)? }
+}

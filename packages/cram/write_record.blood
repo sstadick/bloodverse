@@ -1,0 +1,106 @@
+namespace cram
+
+@derive(Copy)
+priv struct Layout {
+    priv length: u64
+    priv features: u32
+    priv budget: u64
+}
+
+priv fn layout(r: seqair.Record, refs: u64, options: WriterOptions) -> Layout fails { Error } {
+    if r.bytes().len() > options.max_record_bytes { fail Error.Limit }
+    let mapped = (r.flags & 4) == 0
+    if (r.tid >= 0 && r.tid.to_u64() >= refs) || (r.mate_tid >= 0 && r.mate_tid.to_u64() >= refs) ||
+        r.name().len() == 0 || r.pos == std.i32.MAX || r.mate_pos == std.i32.MAX ||
+        (mapped && (r.tid < 0 || r.pos < 0 || r.cigar_len == 0)) ||
+        (!mapped && (r.cigar_len != 0 || r.mapq != 0)) ||
+        ((r.flags & 1) == 0 && (r.mate_tid >= 0 || (r.flags & 32) != 0)) { fail Error.Invalid }
+
+    // A missing SEQ still has a query length. Bound it before allocating
+    // dummy bases. A decoder coalesces equal adjacent CIGAR operations.
+    let features: u32 = 0
+    let query: u64 = 0
+    let last: u32 = 15
+    let run: u64 = 0
+    for i in 0..r.cigar_len.to_u64() {
+        let word = r.cigar(i)
+        let n = (word >> 4).to_u64()
+        if n == 0 { continue }
+        let code = word & 15
+        if code >= 7 { code = 0 }
+        if code == last { run += n } else { last = code; run = n }
+        if run > 268435455 { fail Error.Limit }
+        if code < 2 || code == 4 { query += n }
+        features += 1
+    }
+    let length = if r.seq_len == 0 { query } else { r.seq_len.to_u64() }
+    if mapped && (features == 0 || query != length) { fail Error.Invalid }
+    // A feature needs its code and up to two ITF8 integers in addition to
+    // the bases. Include space for a previously unseen tag list.
+    let budget = 256 + length * 2 + features.to_u64() * 12 + r.aux().len() * 2 + r.name().len()
+    if length > options.max_record_bytes || budget > options.max_slice_bytes { fail Error.Limit }
+    Layout { length, features, budget }
+}
+
+priv fn put_features(mut s: OutputSlice, r: seqair.Record, info: Layout) {
+    put_itf8(mut s.streams[FN], info.features)
+    let pos: u64 = 0
+    let previous: u64 = 0
+    for i in 0..r.cigar_len.to_u64() {
+        let word = r.cigar(i)
+        let n = (word >> 4).to_u64()
+        if n == 0 { continue }
+        let code = b"bIDNSHPbb"[(word & 15).to_u64()]
+        s.streams[FC].push(code)
+        put_itf8(mut s.streams[FP], (pos + 1 - previous).to_u32())
+        previous = pos + 1
+        if code == 'b' {
+            put_array(mut s.streams[BB], s.sequence.view_of()[pos..pos + n])
+            pos += n
+        } else if code == 'I' || code == 'S' {
+            let key = if code == 'I' { IN } else { SC }
+            s.streams[key].push_bytes(s.sequence.view_of()[pos..pos + n])
+            s.streams[key].push(0)
+            pos += n
+        } else {
+            let key = match code { 'D' => DL, 'N' => RS, 'H' => HC, _ => PD }
+            put_itf8(mut s.streams[key], n.to_u32())
+        }
+    }
+    put_itf8(mut s.streams[MQ], r.mapq.to_u32())
+}
+
+priv fn put_record(mut s: OutputSlice, r: seqair.Record, info: Layout) fails { Error } {
+    let line = tag_list(mut s.tags, mut s.streams[TAG_DATA], r)?
+    let len = info.length
+    s.sequence.clear()
+    if r.seq_len == 0 {
+        s.sequence.resize_u8(len, 'N')
+        let end = s.streams[QS].len() + len
+        s.streams[QS].resize_u8(end, 255)
+    } else {
+        s.sequence.resize_u8(len, 0)
+        let bases = s.sequence.slice_mut(0, len)
+        r.decode_bases(mut bases)
+        s.streams[QS].push_bytes(r.qualities())
+    }
+
+    // Always store detached mate fields. The reader can emit a record
+    // without retaining another slice or searching ahead for its partner.
+    put_itf8(mut s.streams[BF], r.flags.to_u32())
+    s.streams[CF].push(if r.seq_len == 0 { 11u8 } else { 3u8 })
+    put_itf8(mut s.streams[RI], r.tid.to_u32())
+    put_itf8(mut s.streams[RL], len.to_u32())
+    put_itf8(mut s.streams[AP], (r.pos + 1).to_u32())
+    s.streams[RN].push_bytes(r.name())
+    s.streams[RN].push(0)
+    s.streams[MF].push((((r.flags >> 5) & 1) | ((r.flags >> 2) & 2)).to_u8())
+    put_itf8(mut s.streams[NS], r.mate_tid.to_u32())
+    put_itf8(mut s.streams[NP], (r.mate_pos + 1).to_u32())
+    put_itf8(mut s.streams[TS], r.template_len.to_u32())
+    put_itf8(mut s.streams[TL], line)
+    if (r.flags & 4) == 0 { put_features(mut s, r, info) } else { s.streams[BA].push_bytes(s.sequence) }
+    s.count += 1
+    s.bases += len
+    s.pending += info.budget
+}

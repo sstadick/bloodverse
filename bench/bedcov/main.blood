@@ -1,0 +1,97 @@
+namespace bedcov
+
+@derive(Copy, Eq)
+priv enum Kind { Profile, Block, Tree }
+
+priv fn load(path: str, mut ids: std.Map<str, u32>, add: (u32, u32, u32) -> () fails E)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, regions.Error, E } {
+    let reader = io.Reader.open(path)?
+    defer reader.close_quiet()
+    let record: u64 = 0
+    while reader.read_line()? is .Some(line) {
+        record += 1
+        let .Some(row) = regions.bed(line, record)? else { continue }
+        let sequence = if ids.lookup_bytes(row.name) is .Some(id) { id } else {
+            let owned = std.text.from_utf8_slice(row.name) catch {
+                _ => fail regions.Error { record, message: "invalid reference name" }
+            }
+            if ids.len() > std.u32.MAX.to_u64() { fail regions.Error { record, message: "too many references" } }
+            let id = ids.len().to_u32()
+            ids.insert(move owned, id)
+            id
+        }
+        add(sequence, row.begin, row.end)?
+    }
+}
+
+priv fn output(path: str, ids: std.Map<str, u32>, mut writer: io.Writer,
+    find: (u32, u32, u32) -> intervals.Coverage)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, regions.Error } {
+    let reader = io.Reader.open(path)?
+    defer reader.close_quiet()
+    let text = std.bytes.Bytes.with_capacity(io.BUFFER_SIZE + 128)
+    let record: u64 = 0
+    while reader.read_line()? is .Some(line) {
+        record += 1
+        let .Some(row) = regions.bed(line, record)? else { continue }
+        let hits = if ids.lookup_bytes(row.name) is .Some(id) { find(id, row.begin, row.end) }
+            else { intervals.Coverage {} }
+        text.push_bytes(row.name)
+        tsv.tab_u64(mut text, row.begin.to_u64())
+        tsv.tab_u64(mut text, row.end.to_u64())
+        tsv.tab_u64(mut text, hits.count)
+        tsv.tab_u64(mut text, hits.bases.to_u64())
+        text.push_byte('\n')
+        if text.len() >= io.BUFFER_SIZE { writer.write(text)?; text.clear() }
+    }
+    writer.write(text)?
+}
+
+priv fn run(source: str, queries: str, kind: Kind, mut writer: io.Writer)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, regions.Error, intervals.Error } {
+    let ids = std.Map.new<str, u32>()
+    if kind == .Profile {
+        let builders: Vec<intervals.ProfileBuilder> = []
+        load(source, mut ids, { id, begin, end =>
+            if id.to_u64() == builders.len() { builders.push(intervals.ProfileBuilder.new()) }
+            builders[id.to_u64()].add(begin, end)?
+        })?
+        let profiles: Vec<intervals.Profile> = []
+        for builder in move builders { profiles.push(builder.build()) }
+        output(queries, ids, mut writer, { id, a, b => profiles[id.to_u64()].coverage(a, b) })?
+        return
+    }
+    let data: Vec<intervals.Interval> = []
+    load(source, mut ids, { sequence, begin, end =>
+        data.push(intervals.Interval { sequence, begin, end })
+    })?
+    if kind == .Tree {
+        let index = intervals.Tree.build(move data)
+        output(queries, ids, mut writer, { id, a, b => index.coverage(id, a, b) })?
+    } else {
+        let index = intervals.Index.build(move data)
+        output(queries, ids, mut writer, { id, a, b => index.coverage(id, a, b) })?
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let kind: Kind = if args.len() == 2 { .Profile }
+            else if args.len() == 3 && args[2] == "--block" { .Block }
+            else if args.len() == 3 && args[2] == "--tree" { .Tree }
+            else {
+                std.sys.Stdio.eprintln("Usage: bedcov LOADED.bed QUERIES.bed [--block|--tree]")
+                return 1
+            }
+        let writer = io.Writer.stdout()
+        let problem = try { run(args[0], args[1], kind, mut writer)?; "" } catch {
+            std.sys.IoError { kind, path } => "$path: $kind"
+            intervals.Error.TooManyIntervals => "too many intervals on one sequence"
+            regions.Error { message, record } => "line $record: $message"
+        }
+        if !problem.is_empty() { writer.abort(); std.sys.Stdio.eprintln(problem); return 1 }
+        writer.close() ?? return 1
+        0
+    }
+}

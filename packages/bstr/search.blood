@@ -1,0 +1,144 @@
+namespace bstr
+
+/// Return whether two arbitrary byte slices are identical.
+@inline(always)
+pub fn equal(s: [u8], other: [u8]) -> bool {
+    if s.len() != other.len() { return false }
+    if s.len() <= 64 { return std.bytes.eq(s, other) }
+    let a = std.simd.u8x32.load(s, 0)
+    let b = std.simd.u8x32.load(other, 0)
+    if (a != b).bitmask() != 0 { return false }
+    let last = s.len() - 32
+    let x = std.simd.u8x32.load(s, last)
+    let y = std.simd.u8x32.load(other, last)
+    if (x != y).bitmask() != 0 { return false }
+    equal_long(s, other)
+}
+
+// Both ends matched. Reduce four vectors per test. The length check
+// inside this function lets the compiler prove both sets of load bounds.
+@overflow(wrap)
+priv fn equal_long(s: [u8], other: [u8]) -> bool {
+    let n = s.len()
+    if n != other.len() { return false }
+    if n <= 96 { return std.bytes.eq(s[n - 64..], other[n - 64..]) }
+    let i: u64 = 32
+    while n - i >= 128 {
+        let a = std.simd.u8x32.load(s, i) ^ std.simd.u8x32.load(other, i)
+        let b = std.simd.u8x32.load(s, i + 32) ^ std.simd.u8x32.load(other, i + 32)
+        let c = std.simd.u8x32.load(s, i + 64) ^ std.simd.u8x32.load(other, i + 64)
+        let d = std.simd.u8x32.load(s, i + 96) ^ std.simd.u8x32.load(other, i + 96)
+        if (((a | b) | (c | d)) != 0).bitmask() != 0 { return false }
+        i += 128
+    }
+    if i == n { return true }
+    if n - i > 64 && !std.bytes.eq(s[i..i + 64], other[i..i + 64]) { return false }
+    std.bytes.eq(s[n - 64..], other[n - 64..])
+}
+
+/// Does s start with prefix? The empty prefix always matches.
+@inline
+pub fn starts_with_str(s: [u8], prefix: [u8]) -> bool { std.bytes.starts_with(s, prefix) }
+
+/// Does s end with suffix? The empty suffix always matches.
+@inline
+pub fn ends_with_str(s: [u8], suffix: [u8]) -> bool { std.bytes.ends_with(s, suffix) }
+
+@inline
+priv fn offset(at: u64, end: u64) -> i64 {
+    if at == end { -1 } else { at.to_i64() }
+}
+
+@inline
+priv fn position(at: Option<u64>) -> i64 {
+    if at is .Some(i) { i.to_i64() } else { -1 }
+}
+
+/// First byte offset of b, or -1.
+@inline(always)
+pub fn find_byte(s: [u8], b: u8) -> i64 {
+    offset(first_byte(s, b), s.len())
+}
+
+/// Last byte offset of b, or -1.
+@inline
+@overflow(wrap)
+pub fn rfind_byte(s: [u8], b: u8) -> i64 {
+    let n = s.len()
+    if n < 32 { return tiny_set(s, b, b, b, b, true, false) }
+    let tail = (std.simd.u8x32.load(s, n - 32) == b).bitmask()
+    if tail != 0 { return (n - 1 - tail.leading_zeros().to_u64()).to_i64() }
+    if n <= 96 {
+        if n > 64 {
+            let mid = (std.simd.u8x32.load(s, n - 64) == b).bitmask()
+            if mid != 0 { return (n - 33 - mid.leading_zeros().to_u64()).to_i64() }
+        }
+        // The head can overlap known misses. A zero mask gives 31 - 32.
+        let head = (std.simd.u8x32.load(s, 0) == b).bitmask()
+        return 31 - head.leading_zeros().to_i64()
+    }
+    small_set(s[..n - 32], b, b, b, b, true, false)
+}
+
+/// Byte-first form of find_byte.
+@inline
+pub fn memchr(b: u8, s: [u8]) -> i64 { find_byte(s, b) }
+
+/// Byte-first form of rfind_byte.
+@inline
+pub fn memrchr(b: u8, s: [u8]) -> i64 { rfind_byte(s, b) }
+
+/// First offset matching either byte, or -1.
+@inline
+pub fn memchr2(a: u8, b: u8, s: [u8]) -> i64 {
+    multi(s, a, b, b)
+}
+
+/// First offset matching any of three bytes, or -1.
+@inline
+pub fn memchr3(a: u8, b: u8, c: u8, s: [u8]) -> i64 {
+    multi(s, a, b, c)
+}
+
+/// Last offset matching either byte, or -1.
+@inline
+pub fn memrchr2(a: u8, b: u8, s: [u8]) -> i64 { memrchr3(a, b, b, s) }
+
+/// Last offset matching any of three bytes, or -1.
+pub fn memrchr3(a: u8, b: u8, c: u8, s: [u8]) -> i64 {
+    small_set(s, a, b, c, c, true, false)
+}
+
+// Two or three target bytes. Test the first 32 positions before
+// switching to groups of four vectors. Use the ordered pair of 64-bit
+// masks to locate the first hit without rescanning a matching group.
+@inline(always)
+@overflow(wrap)
+priv fn multi(s: [u8], a: u8, b: u8, c: u8) -> i64 {
+    if s.len() < 32 { return tiny_set(s, a, b, c, c, false, false) }
+    let x = std.simd.u8x32.load(s, 0)
+    let hit = ((x == a) | (x == b) | (x == c)).bitmask()
+    if hit != 0 { return hit.trailing_zeros().to_i64() }
+    let n = s.len()
+    let i: u64 = 32
+    while n - i >= 128 {
+        let m0 = compare4(std.simd.u8x32.load(s, i), a, b, c, c, false)
+        let m1 = compare4(std.simd.u8x32.load(s, i + 32), a, b, c, c, false)
+        let m2 = compare4(std.simd.u8x32.load(s, i + 64), a, b, c, c, false)
+        let m3 = compare4(std.simd.u8x32.load(s, i + 96), a, b, c, c, false)
+        if ((m0 | m1) | (m2 | m3)).bitmask() != 0 {
+            let lo = m0.bitmask().to_u64() | (m1.bitmask().to_u64() << 32)
+            if lo != 0 { return (i + lo.trailing_zeros()).to_i64() }
+            let hi = m2.bitmask().to_u64() | (m3.bitmask().to_u64() << 32)
+            return (i + 64 + hi.trailing_zeros()).to_i64()
+        }
+        i += 128
+    }
+    while i < n {
+        let pos = std.num.min(i, n - 32)
+        let m = compare4(std.simd.u8x32.load(s, pos), a, b, c, c, false).bitmask()
+        if m != 0 { return (pos + m.trailing_zeros().to_u64()).to_i64() }
+        i += 32
+    }
+    -1
+}

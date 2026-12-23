@@ -1,0 +1,54 @@
+namespace pileup
+
+test "omitting scores still counts them against the budget and preserves packed bases" {
+    let s = Store.new(19, false)
+    let record = body(7, [112], true)
+    let r = seqair.parse_record(record, 1)?
+    assert s.push(r)?
+    assert s.payload_bytes() == 19 && s.qualities.len() == 0
+    let too_many = try s.push(r)
+    assert too_many is .Err(Error.TooLarge)
+    let scratch = Scratch.new()
+    let found: u32 = 0
+    s.columns(0, 20, mut scratch) { pos, entries =>
+        assert entries.len() == 1 && entries[0].quality == 255
+        assert entries[0].base == r.base((pos - 7).to_u64())
+        found += 1
+    }
+    assert found == 7
+    let counter = Counter.new(50, 100)
+    let visits: u32 = 0
+    s.summaries(0, 20, 255, mut counter, { _ => Selection {} }) { pos, counts =>
+        assert counts.depth() == 1
+        assert counts.bases[COL[r.base_code((pos - 7).to_u64()).to_u64()].to_u64()] == 1
+        visits += 1
+    }
+    assert visits == 7
+    s.clear()
+    assert s.payload_bytes() == 0 && s.push(r)?
+}
+
+test "batched quality projection retains the same live observations with absent scores" {
+    let full = Store.new(2000)
+    let batch = Batches.new(500, 2000, 1, false)
+    let scratch = Scratch.new()
+    let want: Vec<Seen> = []
+    let got: Vec<Seen> = []
+    batch.reset(0, 100)
+    for i in 0..40 {
+        let raw = body(i.to_u32(), [112], true)
+        let rec = seqair.parse_record(raw, 1)?
+        assert full.push(rec)?
+        let _ = batch.push(rec, { s, begin, end =>
+            assert s.payload_bytes() == s.len() * 19 && s.qualities.len() == 0
+            collect(s, begin, end, mut scratch, mut got)
+        })?
+    }
+    batch.finish() { s, begin, end => collect(s, begin, end, mut scratch, mut got) }
+    collect(full, 0, 100, mut scratch, mut want)
+    assert got.len() == want.len()
+    for i in 0..got.len() {
+        want[i].quality = 255
+        assert got[i] == want[i]
+    }
+}

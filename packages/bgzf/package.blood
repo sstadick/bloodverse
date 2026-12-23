@@ -1,0 +1,9 @@
+Package {
+    name: "bgzf"
+    caps: [.Fs, .Stdio, .Scheduler]
+    test_caps: [.Env]
+    deps: [
+        Dep { name: "io", caps: [.Fs, .Stdio], source: .Path { path: "../io" } }
+        Dep { name: "deflate", source: .Path { path: "../deflate" } }
+    ]
+}

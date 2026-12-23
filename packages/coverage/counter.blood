@@ -1,0 +1,240 @@
+namespace coverage
+
+// Keep the compact, direct path within one typical Perbase chunk. For a
+// wider axis, allocate full counters only for pages containing endpoints.
+priv const GROUP: u64 = 64
+priv const DIRECT: u32 = 1048576
+priv const SHIFT: u64 = 13
+priv const WIDTH: u64 = 1 << SHIFT
+
+priv struct Page {
+    priv delta: buf<i64>
+    priv changed: bitvec.BitVec
+}
+
+/// Reusable difference counter on a zero-based axis. Small axes use a
+/// contiguous buffer. Large axes allocate pages only for touched endpoints.
+pub struct Counter {
+    priv length: u32 = 0
+    priv used: u64 = 0
+    priv active: bitvec.BitVec
+    priv ids: buf<u32>
+    priv pages: Vec<Page>
+    priv flat: buf<i16>
+    priv overflow: std.Map<u64, i64>
+    priv touched: buf<u8>
+}
+
+/// Start with the given number of uncovered positions.
+pub fn Counter.new(length: u32) -> Counter {
+    let c = Counter { active: bitvec.BitVec.new(0), ids: std.buf.filled<u32>(0, 0), pages: [],
+        flat: std.buf.filled<i16>(0, 0), overflow: std.Map.new<u64, i64>(), touched: std.buf.filled<u8>(0, 0) }
+    c.reset(length)
+    c
+}
+
+/// Number of positions on the current axis.
+pub fn Counter.len(c: Counter) -> u32 { c.length }
+
+// One byte per 64 positions lets each add mark a group with a single
+// store. A 32-byte mask skips up to 2,048 unchanged positions.
+@inline
+priv fn count_touched(groups: [u8]) -> u64 {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < groups.len() {
+        n += (std.simd.u8x32.load(groups, at) != 0).bitmask().popcount().to_u64()
+        at += 32
+    }
+    n
+}
+
+@inline
+priv fn touched(groups: [u8], visit: |u64| -> () fails E) fails E {
+    let at: u64 = 0
+    while at < groups.len() {
+        let mask = (std.simd.u8x32.load(groups, at) != 0).bitmask()
+        while mask != 0 {
+            let which = mask.trailing_zeros().to_u64()
+            visit(at + which)?
+            mask = mask & (mask - 1)
+        }
+        at += 32
+    }
+}
+
+/// Discard the previous counts and set the length of the next axis.
+pub fn Counter.reset(mut c: Counter, length: u32) {
+    c.length = length
+    if length <= DIRECT {
+        if count_touched(c.touched.view_of()) * GROUP >= c.flat.len() / 5 {
+            c.flat.fill(0)
+        } else {
+            let words = c.flat.view_of_mut()
+            touched(c.touched.view_of()) { index =>
+                let start = index * GROUP
+                let at = start
+                while at < start + GROUP {
+                    std.simd.i16x16.store_slice(std.simd.i16x16.splat(0), mut words, at)
+                    at += 16
+                }
+            }
+        }
+        c.touched.fill(0)
+        c.overflow.clear()
+        return
+    }
+    c.used = 0
+    let n = (length.to_u64() + WIDTH - 1) >> SHIFT
+    c.active.ones() { i => c.ids.set(i, 0) }
+    c.active.reset(n)
+    if c.ids.len() < n { c.ids = std.buf.filled<u32>(n, 0) }
+}
+
+priv fn expand(mut c: Counter) {
+    // Round both arrays up to full loads. Padding differences and
+    // flags stay zero, so neither traversal can emit a padded position.
+    let n = (c.length.to_u64() + GROUP - 1) / GROUP
+    c.flat = std.buf.filled<i16>(n * GROUP, 0)
+    c.touched = std.buf.filled<u8>((n + 31) & ~31u64, 0)
+}
+
+@inline(always)
+priv fn acquire(mut c: Counter, index: u64) -> u64 {
+    let found = c.ids.get(index)
+    if found != 0 { return found.to_u64() - 1 }
+    assign(mut c, index)
+}
+
+priv fn assign(mut c: Counter, index: u64) -> u64 {
+    let _ = c.active.set(index, true)
+    let id = c.used
+    c.used += 1
+    c.ids.set(index, id.to_u32() + 1)
+    if id == c.pages.len() {
+        c.pages.push(Page { delta: std.buf.filled<i64>(WIDTH, 0), changed: bitvec.BitVec.new(WIDTH) })
+    } else {
+        clear(mut c.pages[id])
+    }
+    id
+}
+
+priv fn clear(mut page: Page) {
+    if page.changed.count_ones() >= WIDTH / 24 {
+        page.delta.fill(0)
+    } else {
+        page.changed.ones() { i => page.delta.set(i, 0) }
+    }
+    page.changed.reset(WIDTH)
+}
+
+@inline(always)
+priv fn change(mut p: Page, position: u64, amount: i64) {
+    let at = position & (WIDTH - 1)
+    let _ = p.changed.set(at, true)
+    p.delta.set(at, p.delta.get(at) + amount)
+}
+
+// A depth change usually fits in 16 bits. Keep the signed minimum as a
+// marker and retain the full difference in the map until reset().
+priv fn large_delta(c: Counter, i: u64) -> i64 {
+    let .Some(value) = c.overflow.lookup(i) else { assert false; return 0 }
+    value
+}
+
+priv fn spill(mut c: Counter, i: u64, old: i16, amount: i16) {
+    let value = if old == std.i16.MIN { large_delta(c, i) } else { old.to_i64() }
+    let _ = c.overflow.put(i, value + amount.to_i64())
+    c.flat.set(i, std.i16.MIN)
+}
+
+// The only steps are +1 and -1. Wrapping makes both 32767 + 1 and
+// -32767 - 1 hit the same marker. Spill before losing the original value.
+@inline(always)
+@overflow(wrap)
+priv fn bump(mut c: Counter, i: u64, amount: i16) {
+    let old = c.flat.get(i)
+    let next = old + amount
+    if old == std.i16.MIN || next == std.i16.MIN {
+        spill(mut c, i, old, amount)
+    } else {
+        c.flat.set(i, next)
+    }
+}
+
+/// Add one to the depth of every position in [begin, end). Requires
+/// begin <= end <= len(). Overlap counts must fit in a signed 64-bit integer.
+@inline(always)
+pub fn Counter.add(mut c: Counter, begin: u32, end: u32) {
+    assert begin <= end && end <= c.length
+    if begin == end { return }
+    let a = begin.to_u64()
+    let b = end.to_u64()
+    if c.length <= DIRECT {
+        if c.flat.len() < c.length.to_u64() { expand(mut c) }
+        bump(mut c, a, 1)
+        c.touched.set(a / GROUP, 1)
+        if end < c.length {
+            bump(mut c, b, -1)
+            c.touched.set(b / GROUP, 1)
+        }
+        return
+    }
+    let left = acquire(mut c, a >> SHIFT)
+    change(mut c.pages[left], a, 1)
+    if end != c.length {
+        let right = if a >> SHIFT == b >> SHIFT { left } else { acquire(mut c, b >> SHIFT) }
+        change(mut c.pages[right], b, -1)
+    }
+}
+
+/// Visit maximal constant-depth runs as (begin, end, depth), in order.
+/// Includes uncovered runs. An empty axis produces no calls.
+pub fn Counter.runs(c: Counter, visit: |u32, u32, u64| -> () fails E) fails E {
+    let begin: u32 = 0
+    let depth: i64 = 0
+    if c.length <= DIRECT {
+        let words = c.flat.view_of()
+        touched(c.touched.view_of()) { index =>
+            let start = index * GROUP
+            let a = (std.simd.i16x16.load_slice(words, start) != 0).bitmask().to_u64()
+            let b = (std.simd.i16x16.load_slice(words, start + 16) != 0).bitmask().to_u64()
+            let d = (std.simd.i16x16.load_slice(words, start + 32) != 0).bitmask().to_u64()
+            let e = (std.simd.i16x16.load_slice(words, start + 48) != 0).bitmask().to_u64()
+            let mask = a | (b << 16) | (d << 32) | (e << 48)
+            while mask != 0 {
+                let i = start + mask.trailing_zeros()
+                mask = mask.clear_lowest()
+                let raw = words[i]
+                let delta = if raw == std.i16.MIN { large_delta(c, i) } else { raw.to_i64() }
+                // An exceptional delta can cancel back to zero.
+                if delta != 0 {
+                    let pos = i.to_u32()
+                    if pos > begin { visit(begin, pos, depth.to_u64())? }
+                    begin = pos
+                    depth += delta
+                }
+            }
+        }
+        if begin < c.length { visit(begin, c.length, depth.to_u64())? }
+        return
+    }
+    c.active.ones() { id =>
+        let page = c.pages[c.ids.get(id).to_u64() - 1]
+        let words = page.changed.words()
+        for j in 0..words.len() {
+            let w = words[j]
+            while w != 0 {
+                let i = (j << 6) | w.trailing_zeros()
+                w = w.clear_lowest()
+                let delta = page.delta.get(i)
+                if delta == 0 { continue }
+                let pos = ((id << SHIFT) + i).to_u32()
+                if pos > begin { visit(begin, pos, depth.to_u64())? }
+                begin = pos
+                depth += delta
+            }
+        }
+    }
+    if begin < c.length { visit(begin, c.length, depth.to_u64())? }
+}

@@ -1,0 +1,11 @@
+Package {
+    name: "stages"
+    entry: "stages.main"
+    caps: [.Env, .Fs, .Stdio, .Scheduler]
+    deps: [
+        Dep { name: "bgzf", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "seqair", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "pileup", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "coverage" }
+    ]
+}

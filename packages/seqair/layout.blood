@@ -1,0 +1,68 @@
+namespace seqair
+
+// A layout only describes field boundaries. It retains no values or
+// record pointers. Type bytes and NUL terminators must match exactly.
+// Interiors of H and Z fields must have no NUL. All other bytes are free.
+priv struct TagLayout {
+    priv length: u64 = 0
+    priv required: [u8; 128] = [0; 128]
+    priv active: [u32; 4] = [0; 4]
+    priv equal: [u32; 4] = [0; 4]
+    priv misses: u64 = 0
+}
+
+// Sixteen slots per reader. A collision goes through the full parser.
+// Relearn after eight consecutive misses instead of rebuilding on every
+// atypical record or on every array.
+priv fn tag_layouts() -> Vec<TagLayout> {
+    let plans: Vec<TagLayout> = []
+    plans.reserve(16)
+    for i in 0..16 { plans.push(TagLayout {}) }
+    plans
+}
+
+@inline
+priv fn expect(mut plan: TagLayout, pos: u64, code: u8) {
+    let bit = 1u32 << (pos & 31).to_u32()
+    plan.active[pos >> 5] |= bit
+    plan.equal[pos >> 5] |= bit
+    plan.required[pos] = code
+}
+
+// Right-align the fields with the end of the record. Up to 31 inactive
+// lanes in the first group fall inside the validated BAM body.
+@inline(always)
+priv fn conforms(plan: TagLayout, s: [u8], n: u64) -> bool {
+    let count = (n + 31) >> 5
+    let start = s.len() - count * 32
+    let mismatch: u32 = 0
+    for i in 0..count {
+        let chunk = std.simd.u8x32.load(s, start + 32 * i)
+        let codes = std.simd.u8x32.load(plan.required, 32 * i)
+        mismatch |= ((chunk == codes).bitmask() & plan.active[i]) ^ plan.equal[i]
+    }
+    mismatch == 0
+}
+
+@inline(always)
+priv fn checked_tags(s: [u8], aux: u64, mut plans: [TagLayout]) -> (u64, u32) fails { Error } {
+    let n = s.len() - aux
+    if plans.len() == 0 || n > 128 { return tags(s, aux)? }
+    let slot = n & 15
+    if plans[slot].length == n && conforms(plans[slot], s, n) {
+        plans[slot].misses = 0
+        return (0, 0)
+    }
+    refresh(s, aux, mut plans[slot..slot + 1])?
+}
+
+@cold
+priv fn refresh(s: [u8], aux: u64, mut plans: [TagLayout]) -> (u64, u32) fails { Error } {
+    if plans[0].length != 0 && plans[0].misses < 7 {
+        plans[0].misses += 1
+        return tags(s, aux)?
+    }
+    plans[0] = TagLayout { length: s.len() - aux }
+    errdefer plans[0].length = 0
+    scan_tags(s, aux, mut plans)?
+}

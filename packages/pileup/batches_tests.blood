@@ -1,0 +1,92 @@
+namespace pileup
+
+// Collect every entry with its original record ID encoded in the name.
+// The read indices local to a batch change after a compaction.
+@derive(Copy, Eq)
+priv struct Seen {
+    priv pos: u32
+    priv name: u8
+    priv flags: u16
+    priv base: u8
+    priv quality: u8
+    priv qpos: i32
+    priv indel: i64
+    priv op: Op
+}
+
+priv fn collect(s: Store, begin: u32, end: u32, mut scratch: Scratch, mut out: Vec<Seen>) {
+    s.columns(begin, end, mut scratch) { pos, col =>
+        for e in col {
+            let i = e.read.to_u64()
+            let r = s.read(i)
+            assert r.start < end && r.end > begin
+            out.push(Seen { pos, name: s.name(i)[0], flags: r.flags, base: e.base,
+                quality: e.quality, qpos: e.qpos, indel: e.indel, op: e.op })
+        }
+    }
+}
+
+test "batched stores preserve identities, clipping, order and depth limits across live spans" {
+    let full = Store.new(1000000)
+    let scratch = Scratch.new()
+    let expected: Vec<Seen> = []
+    let got: Vec<Seen> = []
+    for limit in [0u32, 3, 1000] {
+        for target in [1u32, 64, 273, 1500] {
+            let windows = Batches.new(limit, 1000000, target)
+            for offset in [0u32, 2] {
+                full.clear()
+                expected.clear()
+                got.clear()
+                let batches: u64 = 0
+                let next: u32 = offset
+                windows.reset(offset, 198)
+                for i in 0..192 {
+                    let pos = i.to_u32()
+                    let raw = match i % 5 {
+                        0 => body(pos, [32, 563, 80], true)
+                        1 => body(pos, [32, 1298, 80], true)
+                        2 => body(pos, [64, 33, 16], true)
+                        3 => body(pos, [480], false)
+                        _ => body(pos, [112], true)
+                    }
+                    raw[32] = (i + 1).to_u8()
+                    if (i & 1) == 0 { raw[14] = 16 }
+                    let rec = seqair.parse_record(raw, 1)?
+                    assert full.push(rec)?
+                    let _ = windows.push(rec, { s, begin, end =>
+                        assert next == begin && begin < end
+                        collect(s, begin, end, mut scratch, mut got)
+                        batches += 1
+                        next = end
+                    })?
+                }
+                windows.finish() { s, begin, end =>
+                    assert next == begin && end == 198
+                    collect(s, begin, end, mut scratch, mut got)
+                }
+                if limit == 1000 { assert batches > 0 }
+                let _ = full.admit(limit)
+                collect(full, offset, 198, mut scratch, mut expected)
+                assert got.len() == expected.len()
+                for i in 0..got.len() { assert got[i] == expected[i] }
+            }
+        }
+    }
+}
+
+test "payload cap spans batches, including rejected alignments" {
+    let b = Batches.new(1, 15, 1)
+    b.reset(0, 100)
+    let n: u64 = 0
+    for i in [0u32, 0, 10] {
+        let raw = body(i, [16], false)
+        let _ = b.push(seqair.parse_record(raw, 1)?, { _, _, _ => n += 1 })?
+    }
+    assert n == 1
+    let raw = body(20, [16], false)
+    let full = try b.push(seqair.parse_record(raw, 1)?, { _, _, _ => assert false })
+    assert full is .Err(Error.TooLarge)
+    b.reset(0, 0)
+    b.finish() { s, begin, end => assert s.len() == 0 && begin == end }
+}

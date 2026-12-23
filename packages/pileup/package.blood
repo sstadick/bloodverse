@@ -1,0 +1,7 @@
+Package {
+    name: "pileup"
+    caps: [.Fs, .Stdio, .Scheduler]
+    deps: [
+        Dep { name: "seqair", caps: [.Fs, .Stdio, .Scheduler], source: .Path { path: "../seqair" } }
+    ]
+}

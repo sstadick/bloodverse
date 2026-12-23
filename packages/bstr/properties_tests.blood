@@ -1,0 +1,200 @@
+namespace bstr
+
+priv fn reference_match(s: [u8], p: [u8], reverse: bool) -> i64 {
+    if p.len() > s.len() { return -1 }
+    let last = s.len() - p.len()
+    for i in 0..=last {
+        let at = if reverse { last - i } else { i }
+        let j: u64 = 0
+        while j < p.len() && s[at + j] == p[j] { j += 1 }
+        if j == p.len() { return at.to_i64() }
+    }
+    -1
+}
+
+test "search agrees with scalar including dense false positives" {
+    let random = std.rand.seeded(1731)
+    for trial in 0..4096 {
+        let n = random.below(600)
+        let m = random.below(96)
+        let alphabet = if random.below(2) == 1 { 256 } else { 2u64 }
+        let s = std.bytes.Bytes.with_capacity(n)
+        let p = std.bytes.Bytes.with_capacity(m)
+        for i in 0..n { s.push_byte(random.below(alphabet).to_u8()) }
+        for i in 0..m { p.push_byte(random.below(alphabet).to_u8()) }
+        if n >= m && random.below(2) == 1 {
+            let at = random.below(n - m + 1)
+            s.copy_from_slice(at, p, 0, m)
+        }
+        let left = reference_match(s, p, false)
+        let right = reference_match(s, p, true)
+        assert find(s, p) == left
+        assert rfind(s, p) == right
+        assert finder(p).find(s) == left
+        assert finder_reverse(p).rfind(s) == right
+        if m > 0 && m <= n {
+            assert two_way(s, p, false, 0) == left
+            assert two_way(s, p, true, 0) == right
+        }
+        assert equal(unescape_bytes(escape_bytes(s)), s)
+    }
+}
+
+test "SIMD boundary lengths at every alignment" {
+    let data = std.bytes.Bytes.zeroed(640)
+    for alignment in 0..32 {
+        for n in 0..=513 {
+            let end = alignment + n
+            assert find_byte(data.view_range(alignment, end), 255) == -1
+            if n == 0 { continue }
+            data.set(end - 1, 255)
+            let s = data.view_range(alignment, end)
+            assert find_byte(s, 255) == n.to_i64() - 1
+            assert memchr2(1, 255, s) == n.to_i64() - 1
+            assert memchr3(1, 2, 255, s) == n.to_i64() - 1
+            assert find_not_byteset(s, b"\x00\x01") == n.to_i64() - 1
+            data.set(end - 1, 0)
+            data.set(alignment, 255)
+            let t = data.view_range(alignment, end)
+            assert rfind_byte(t, 255) == 0
+            assert memrchr2(1, 255, t) == 0
+            assert memrchr3(1, 2, 255, t) == 0
+            assert rfind_not_byteset(t, b"\x00\x01") == 0
+            data.set(alignment, 0)
+        }
+    }
+}
+
+// Keep instrumentation out of library code. A single hidden allocation or
+// implicit buffer copy in any of these read paths fails the native test.
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn hot_loop(s: [u8], p: [u8]) -> u64 {
+    let f = finder(p)
+    let r = finder_reverse(p)
+    let it = lines(s)
+    let count: u64 = 0
+    while it.next() is .Some(line) {
+        if !is_utf8(line) { continue }
+        if f.find(line) < 0 || r.rfind(line) < 0 { continue }
+        let pieces = split_str(line, "\t")
+        while pieces.next() is .Some(field) { count += trim(field).len() }
+    }
+    count
+}
+
+test "borrowed hot loop allocates and copies no buffers" {
+    let data = repeatn(" ERROR \t 42 \r\n", 512)
+    assert hot_loop(data, "ERROR") == 7 * 512
+}
+
+priv fn check_set(data: [u8], set: [u8]) {
+    let included: [bool; 256] = [false; 256]
+    for byte in set { included[byte.to_u64()] = true }
+    let first: i64 = -1
+    let last: i64 = -1
+    let first_not: i64 = -1
+    let last_not: i64 = -1
+    for i in 0..data.len() {
+        if included[data[i].to_u64()] {
+            if first < 0 { first = i.to_i64() }
+            last = i.to_i64()
+        } else {
+            if first_not < 0 { first_not = i.to_i64() }
+            last_not = i.to_i64()
+        }
+    }
+    assert find_byteset(data, set) == first
+    assert rfind_byteset(data, set) == last
+    assert find_not_byteset(data, set) == first_not
+    assert rfind_not_byteset(data, set) == last_not
+}
+
+test "byte sets at all sizes and with duplicates" {
+    let random = std.rand.seeded(1843)
+    for trial in 0..4096 {
+        let n = random.below(640)
+        let m = if trial % 2 == 0 { trial / 2 % 6 } else { random.below(513) }
+        let data = std.bytes.Bytes.with_capacity(n)
+        let set = std.bytes.Bytes.with_capacity(m)
+        for i in 0..m { set.push_byte(random.below(256).to_u8()) }
+        for i in 0..n {
+            if trial % 3 == 0 && m > 0 {
+                data.push_byte(set.view_of()[random.below(m)])
+            } else {
+                data.push_byte(random.below(256).to_u8())
+            }
+        }
+        check_set(data, set)
+    }
+    let all = std.bytes.Bytes.new()
+    for i in 0..256 { all.push_byte(i.to_u8()) }
+    let data = repeatn(all, 5)
+    check_set(data, all)
+    for i in 0..256 {
+        let subset = all.clone()
+        subset.set(i, (255 - i).to_u8())
+        check_set(data, subset)
+    }
+}
+
+test "long patterns including alphabet collisions and edge skips" {
+    let random = std.rand.seeded(9760)
+    for m in [511u64, 512, 513, 2048] {
+        let pattern = std.bytes.Bytes.with_capacity(m)
+        for i in 0..m { pattern.push_byte(random.below(8).to_u8()) }
+        let n = m * 10
+        for gap in [0u64, 1, 15, 16, 31, 32, 33, m - 1, m, m + 1, 6 * m + 1] {
+            for fill in [0xffu8, 0x40, 0] {
+                let data = std.bytes.Bytes.zeroed(n)
+                for i in 0..n { data.set(i, fill) }
+                data.copy_from_slice(gap, pattern, 0, m)
+                data.copy_from_slice(n - m, pattern, 0, m)
+                assert find(data, pattern) == gap.to_i64()
+                assert finder(pattern).find(data) == gap.to_i64()
+                assert rfind(data, pattern) == (n - m).to_i64()
+                data.set(n - 5, 255)
+                assert rfind(data, pattern) == gap.to_i64()
+                assert finder_reverse(pattern).rfind(data) == gap.to_i64()
+                data.set(gap + 10, 255)
+                assert find(data, pattern) == -1
+                assert rfind(data, pattern) == -1
+            }
+        }
+    }
+}
+
+test "two through four byte matches in every vector lane and partial tail" {
+    let pattern = b"\xfexyz"
+    let data = std.bytes.Bytes.zeroed(384)
+    for m in 2..=4 {
+        let p = pattern[..m]
+        let f = finder(p)
+        let r = finder_reverse(p)
+        for starts in [32u64, 33, 47, 64, 96, 127, 128, 129, 159, 160, 161, 191, 257, 321] {
+            for gap in 0..starts {
+                let begin = gap % 32
+                data.copy_from_slice(begin + gap, p, 0, m)
+                let s = data.view_range(begin, begin + starts + m - 1)
+                assert find(s, p) == gap.to_i64() && rfind(s, p) == gap.to_i64()
+                assert f.find(s) == gap.to_i64() && r.rfind(s) == gap.to_i64()
+                data.set(begin + gap + m - 1, 0)
+                let miss = data.view_range(begin, begin + starts + m - 1)
+                assert f.find(miss) == -1 && r.rfind(miss) == -1
+                for j in 0..m { data.set(begin + gap + j, 0) }
+            }
+        }
+    }
+}
+
+test "multiple hits in a group of four vectors return in search order" {
+    let data = std.bytes.Bytes.zeroed(380)
+    for index in [33u64, 60, 64, 110, 125, 126, 128, 159, 160, 221, 265, 288, 346] {
+        data.set(index, 0xf0)
+        data.set(index + 1, 0x80)
+    }
+    assert memchr2(0x80, 0xf0, data) == 33
+    assert memchr3(0x7f, 0xf0, 0x80, data) == 33
+    assert find(data, b"\xf0\x80") == 33
+    assert rfind(data, b"\xf0\x80") == 346
+    assert rfind(data.view_range(0, 336), b"\xf0\x80") == 288
+}

@@ -1,0 +1,156 @@
+namespace cram
+
+test "CRAM integer encoders round trip each variable-width boundary" {
+    let buf: Vec<u8> = []
+    for n in [0u32, 1, 127, 128, 16383, 16384, 2097151, 2097152, 268435455, 268435456,
+        2147483647, 2147483648, 4294967294, 4294967295] {
+        buf.clear()
+        put_itf8(mut buf, n)
+        let input = Input { data: buf }
+        assert itf8(mut input)?.to_u32() == n && input.at == buf.len()
+    }
+    for width in 1..=9 {
+        let n = (1u64 << (width * 7)) - 1
+        buf.clear()
+        put_ltf8(mut buf, n)
+        assert buf.len() == width
+        if width < 9 { put_ltf8(mut buf, n + 1) }
+        let input = Input { data: buf }
+        assert ltf8(mut input)? == n && input.at == width
+        if width < 9 { assert ltf8(mut input)? == n + 1 && input.at == width * 2 + 1 }
+    }
+}
+
+test "CRAM raw and gzip slices preserve records across explicit and implicit flushes" {
+    provide { std.sys.Host, cramcodecs.Builtin } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("records.cram")?
+        let h = seqair.parse_header(b"@HD\tVN:1.6\n@SQ\tSN:ctg\tLN:2000\n")?
+        let ops = [16u32, 17, 34, 32]
+        let a = seqair.Alignment { name: "test", tid: 0, pos: 7, sequence: "ACGT", cigar: ops,
+            qualities: b"\x01\x02\x03\x04", aux: b"ASi\xff\xff\xff\xffRGZgroup\x00" }
+        let bytes: Vec<u8> = []
+        let expected = seqair.encode(a, h.len(), mut bytes)?
+        for level in [0u8, 1, 6, 9] {
+            let options = WriterOptions { minor: level & 1, level, records_per_slice: 20 }
+            let w = Writer.create(path, h, options)?
+            try {
+                w.flush()?
+                w.write_alignment(a)?
+                w.flush()?
+                w.flush()?
+                for i in 0..42 { w.write(expected)? }
+                assert w.encoder.slice.counter == 41 && w.encoder.slice.count == 2
+            } catch { e => { w.abort(); fail e } }
+            w.close()?
+            let reader = Reader.open(path)?
+            defer reader.close_quiet()
+            assert bstr.equal(reader.header().text(), h.text())
+            for i in 0..43 {
+                if reader.next()? is .Some(got) {
+                    assert bstr.equal(got.bytes(), expected.bytes())
+                } else { assert false }
+            }
+            assert reader.next()? is .None
+        }
+    }
+}
+
+test "invalid and oversized CRAM writes leave an atomic destination intact" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("keep.cram")?
+        let h = seqair.parse_header(b"@SQ\tSN:x\tLN:99\n")?
+        let original = io.Writer.create(path)?
+        original.write(b"keep") catch { e => { original.abort(); fail e } }
+        original.close()?
+        let ops = [32u32]
+        for n in 0..4 {
+            let w = Writer.new(io.Writer.atomic(path, 384)?, h)?
+            let a = seqair.Alignment { name: "ok", tid: 0, pos: 0, sequence: "AG", cigar: ops }
+            try { w.write_alignment(a)?; w.flush()? } catch { e => { w.abort(); fail e } }
+            let huge = [0xfffffff0u32]
+            let bad = match n {
+                0 => seqair.Alignment { name: "bad", cigar: ops }
+                1 => seqair.Alignment { name: "bad", tid: 0, pos: 0, cigar: huge }
+                2 => seqair.Alignment { name: "bad", tid: 0, pos: 0, cigar: ops, aux: b"cFC\x01" }
+                _ => seqair.Alignment { name: "bad", tid: 0, pos: 0, cigar: ops, aux: b"XAd12345678" }
+            }
+            let failed = try { w.write_alignment(bad)?; false } catch {
+                Error.Limit => n == 1
+                Error.Unsupported => n >= 2
+                Error.Invalid => n == 0
+                e => { w.abort(); fail e }
+            }
+            assert failed
+            let blocked = try { w.write_alignment(a)?; false } catch {
+                Error.Invalid => true
+                e => { w.abort(); fail e }
+            }
+            assert blocked
+            let closed = try { w.close()?; true } catch {
+                Error.Invalid => false
+                e => fail e
+            }
+            assert !closed && bstr.equal(std.sys.Fs.read(path)?, b"keep")
+        }
+    }
+}
+
+test "CRAM validates limits before truncation and splits on payload budget" {
+    provide { std.sys.Host, cramcodecs.Builtin } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("limits.cram")?
+        let h = seqair.parse_header(b"@SQ\tSN:x\tLN:200\n")?
+        let ops = [64u32]
+        let a = seqair.Alignment { name: "tiny", tid: 0, pos: 10, cigar: ops, sequence: "ACGT" }
+        let bytes: Vec<u8> = []
+        let r = seqair.encode(a, h.len(), mut bytes)?
+        let per_record = layout(r, h.len(), WriterOptions {})?.budget
+        let config = WriterOptions { level: 0, max_record_bytes: r.bytes().len(), max_slice_bytes: per_record * 2 }
+        let w = Writer.create(path, h, config)?
+        try {
+            for i in 0..5 {
+                w.write(r)?
+                assert w.encoder.slice.counter == (i / 2) * 2
+                assert w.encoder.slice.pending == (1 + i % 2) * per_record
+            }
+        } catch { e => { w.abort(); fail e } }
+        w.close()?
+        let expected = std.sys.Fs.read(path)?
+        for options in [WriterOptions { minor: 2 }, WriterOptions { level: 10 },
+            WriterOptions { records_per_slice: 0 }, WriterOptions { records_per_slice: 2147483648 },
+            WriterOptions { max_record_bytes: 0 }, WriterOptions { max_record_bytes: MAX_RECORD + 1 },
+            WriterOptions { max_slice_bytes: MAX_DATA + 1 }, WriterOptions { max_slice_bytes: 1 }] {
+            let invalid = try {
+                let bad = Writer.create(path, h, options)?
+                bad.abort()
+                false
+            } catch {
+                Error.Invalid => true
+                e => fail e
+            }
+            assert invalid && bstr.equal(expected, std.sys.Fs.read(path)?)
+        }
+        for options in [WriterOptions { max_record_bytes: r.bytes().len() - 1 },
+            WriterOptions { max_record_bytes: r.bytes().len(), max_slice_bytes: per_record - 1 }] {
+            let limited = Writer.new(io.Writer.atomic(path, 384)?, h, options)?
+            let rejected = try { limited.write(r)?; false } catch {
+                Error.Limit => true
+                e => { limited.abort(); fail e }
+            }
+            limited.abort()
+            assert rejected && bstr.equal(expected, std.sys.Fs.read(path)?)
+        }
+        let input = Reader.open(path)?
+        defer input.close_quiet()
+        for i in 0..5 {
+            if input.next()? is .Some(item) { assert bstr.equal(item.bytes(), r.bytes()) }
+            else { assert false }
+        }
+        assert input.next()? is .None
+    }
+}

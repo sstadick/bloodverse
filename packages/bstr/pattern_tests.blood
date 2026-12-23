@@ -1,0 +1,44 @@
+namespace bstr
+
+test "search and reuse with overlapping matches" {
+    let f = finder("aba")
+    let g = finder_reverse("aba")
+    assert f.find("ababa") == 0
+    assert f.find("aa") == -1
+    assert g.rfind("ababa") == 2
+    assert find("", "") == 0
+    assert rfind("abc", "") == 3
+    let d = std.bytes.Bytes.zeroed(128)
+    d.push_str("abc")
+    assert find(d, "abc") == 128
+    assert g.rfind(d) == -1
+    d.push_str("aba")
+    assert g.rfind(d) == 131
+    assert contains_str(d, "abcaba")
+}
+
+test "each possible start on short records including the last candidate" {
+    let input = std.bytes.Bytes.zeroed(205)
+    let pattern = std.bytes.Bytes.zeroed(66)
+    for m in [2u64, 3, 6, 15, 16, 17, 31, 32, 33, 65] {
+        pattern.set(m / 2, 'x')
+        let p = pattern.view_range(0, m)
+        let f = finder(p)
+        let r = finder_reverse(p)
+        for starts in 1..=131 {
+            if starts > 67 && starts < 125 { continue }
+            let n = m + starts - 1
+            for offset in 0..starts {
+                input.set(offset + m / 2, 'x')
+                let s = input.view_range(0, n)
+                let expected = offset.to_i64()
+                assert find(s, p) == expected && f.find(s) == expected
+                assert rfind(s, p) == expected && r.rfind(s) == expected
+                input.set(offset + m / 2, 0)
+            }
+            assert find(input.view_range(0, n), p) == -1
+            assert rfind(input.view_range(0, n), p) == -1
+        }
+        pattern.set(m / 2, 0)
+    }
+}

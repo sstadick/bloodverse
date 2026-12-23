@@ -1,0 +1,6 @@
+Package {
+    name: "io"
+    deps: [Dep { name: "bstr", source: .Path { path: "../bstr" } }]
+    caps: [.Fs, .Stdio]
+    test_caps: [.Env]
+}

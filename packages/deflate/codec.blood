@@ -1,0 +1,139 @@
+namespace deflate
+
+/// Raw DEFLATE (RFC 1951), zlib (RFC 1950), or gzip (RFC 1952).
+@derive(Copy, Eq)
+pub enum Format { Raw, Zlib, Gzip }
+
+/// Failure to configure a compressor or decode a complete stream.
+@derive(Copy, Eq, Show)
+pub enum Error { InvalidLevel, Malformed, Truncated, OutputTooLarge, ChecksumMismatch, Trailing }
+
+/// Update a gzip CRC-32. Pass zero for the first chunk.
+pub fn crc32(previous: u32, input: [u8]) -> u32 { std.hash.crc32_from(previous, input) }
+
+/// Update an Adler-32. Pass one for the first chunk.
+pub fn adler32(previous: u32, input: [u8]) -> u32 { std.compress.deflate.adler32_from(previous, input) }
+
+/// Maximum bytes appended by compress, including framing. The result
+/// must fit in u64. There is always at least one DEFLATE block.
+pub fn bound(format: Format, size: u64) -> u64 {
+    let blocks = if size == 0 { 1u64 } else { (size - 1) / 65535 + 1 }
+    let extra: u64 = match format { .Raw => 0, .Zlib => 6, .Gzip => 18 }
+    size + blocks * 5 + extra
+}
+
+/// Reusable compression state for independent streams at one level.
+pub struct Compressor {
+    priv level: u8
+    priv scratch: std.compress.deflate.CompressScratch
+}
+
+/// Choose level 0 for stored blocks or 1 through 9 for compression.
+pub fn Compressor.new(level: u8) -> Compressor fails { Error } {
+    if level > 9 { fail Error.InvalidLevel }
+    Compressor { level, scratch: std.compress.deflate.CompressScratch.new() }
+}
+
+// One byte of flags plus LEN and NLEN per byte-aligned stored block.
+priv fn stored(input: [u8], mut out: Vec<u8>) {
+    let start: u64 = 0
+    loop {
+        let n = std.num.min(input.len() - start, 65535)
+        let last = start + n == input.len()
+        out.push(if last { 1u8 } else { 0u8 })
+        out.push_u16_le(n.to_u16())
+        out.push_u16_le(~n.to_u16())
+        out.push_bytes(input[start..start + n])
+        if last { break }
+        start += n
+    }
+}
+
+/// Append one complete stream, returning its encoded size. A stored
+/// representation limits expansion even for incompressible data.
+pub fn Compressor.compress(mut c: Compressor, format: Format, input: [u8], mut out: Vec<u8>) -> u64 {
+    let base = out.len()
+    match format {
+        .Raw => ()
+        .Zlib => {
+            let header: u16 = if c.level <= 1 { 0x7801 } else if c.level <= 5 { 0x785e }
+                else if c.level == 6 { 0x789c } else { 0x78da }
+            out.push_u16_be(header)
+        }
+        .Gzip => out.push_bytes(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff")
+    }
+    let start = out.len()
+    if c.level == 0 {
+        stored(input, mut out)
+    } else {
+        let n = std.compress.deflate.deflate_level_with_scratch_into(input, c.level, mut c.scratch, mut out)
+        if n > bound(.Raw, input.len()) {
+            out.truncate(start)
+            stored(input, mut out)
+        }
+    }
+    match format {
+        .Raw => ()
+        .Zlib => out.push_u32_be(adler32(1, input))
+        .Gzip => {
+            out.push_u32_le(crc32(0, input))
+            out.push_u32_le((input.len() & 0xffffffff).to_u32())
+        }
+    }
+    out.len() - base
+}
+
+/// Reusable inflate tables for independent raw and zlib streams.
+pub struct Decompressor {
+    priv scratch: std.compress.deflate.InflateScratch
+}
+
+/// Create a decoder. Each decompress call supplies its own output limit.
+pub fn Decompressor.new() -> Decompressor {
+    Decompressor { scratch: std.compress.deflate.InflateScratch.new() }
+}
+
+/// Append decoded bytes up to limit, returning their count. On error the
+/// original output is preserved. Gzip accepts concatenated members.
+/// For raw or zlib streams, size_hint is an optional initial allocation
+/// estimate. It cannot raise the output limit. Gzip ignores the hint.
+pub fn Decompressor.decompress(
+    mut d: Decompressor, format: Format, input: [u8], limit: u64, mut out: Vec<u8>, size_hint: u64 = 0
+) -> u64 fails { Error } {
+    let base = out.len()
+    errdefer out.truncate(base)
+    if format == .Gzip {
+        return std.compress.gzip.decompress_into(input, limit, mut out) catch {
+            std.compress.gzip.Error.Truncated => fail Error.Truncated
+            std.compress.gzip.Error.OutputTooLarge => fail Error.OutputTooLarge
+            std.compress.gzip.Error.ChecksumMismatch => fail Error.ChecksumMismatch
+            _ => fail Error.Malformed
+        }
+    }
+    if format == .Raw && input.len() >= 5 && input[0] == 1 {
+        let len = std.bytes.load_u16_le(input, 1)
+        if ~len != std.bytes.load_u16_le(input, 3) { fail Error.Malformed }
+        let n = len.to_u64()
+        if n > limit { fail Error.OutputTooLarge }
+        if input.len() < 5 + n { fail Error.Truncated }
+        if input.len() > 5 + n { fail Error.Trailing }
+        out.push_bytes(input[5..])
+        return n
+    }
+    let options = std.compress.deflate.Options { max_out: limit, size_hint }
+    let decoded = try {
+        if format == .Raw {
+            std.compress.deflate.inflate_consumed_with_scratch_into(
+                input, options, std.compress.deflate.WINDOW, mut d.scratch, mut out)?
+        } else {
+            std.compress.deflate.inflate_zlib_consumed_with_scratch_into(input, options, mut d.scratch, mut out)?
+        }
+    } catch {
+        std.compress.deflate.Error.Truncated => fail Error.Truncated
+        std.compress.deflate.Error.OutputTooLarge => fail Error.OutputTooLarge
+        std.compress.deflate.Error.ChecksumMismatch => fail Error.ChecksumMismatch
+        _ => fail Error.Malformed
+    }
+    if decoded.consumed != input.len() { fail Error.Trailing }
+    decoded.written
+}

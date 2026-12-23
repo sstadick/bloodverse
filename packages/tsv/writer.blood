@@ -1,0 +1,46 @@
+namespace tsv
+
+/// Append a single field without a delimiter. Quote only when needed,
+/// doubling quotes and preserving embedded tabs and line endings.
+pub fn push_field(mut out: std.bytes.Bytes, field: [u8]) {
+    if bstr.find_byteset(field, "\t\n\r\"") < 0 {
+        out.push_bytes(field)
+        return
+    }
+    out.push_byte('"')
+    bstr.replace_into(field, "\"", "\"\"", mut out)
+    out.push_byte('"')
+}
+
+/// Append a tab followed by an unsigned decimal field. A one-digit
+/// value and its delimiter fit in a single two-byte write.
+@inline(always)
+pub fn tab_u64(mut out: std.bytes.Bytes, value: u64) {
+    if value < 10 {
+        out.push_u16_le(0x3009 + (value.to_u16() << 8))
+    } else if value < 100 {
+        let n = value.to_u32()
+        out.push_u24_le(0x303009 + ((n / 10) << 8) + ((n % 10) << 16))
+    } else if value < 1000 {
+        let n = value.to_u32()
+        out.push_u32_le(0x30303009 + ((n / 100) << 8) + ((n / 10 % 10) << 16) + ((n % 10) << 24))
+    } else {
+        out.push_byte('\t')
+        bstr.push_u64(mut out, value)
+    }
+}
+
+/// End a row with a tab, an unsigned decimal field and a line feed.
+/// One or two digits and both delimiters fit in a single write.
+@inline(always)
+pub fn end_row_u64(mut out: std.bytes.Bytes, value: u64) {
+    if value < 10 {
+        out.push_u24_le(0x0a3009 + (value.to_u32() << 8))
+    } else if value < 100 {
+        let n = value.to_u32()
+        out.push_u32_le(0x0a303009 + ((n / 10) << 8) + ((n % 10) << 16))
+    } else {
+        tab_u64(mut out, value)
+        out.push_byte('\n')
+    }
+}

@@ -1,0 +1,130 @@
+namespace intervals
+
+/// Accumulate half-open intervals on a single axis for count and union queries.
+pub struct ProfileBuilder {
+    priv starts: Vec<u32>
+    priv ends: Vec<u32>
+}
+
+/// Start an empty profile.
+pub fn ProfileBuilder.new() -> ProfileBuilder { ProfileBuilder { starts: [], ends: [] } }
+
+/// A single axis can hold at most 2^32 - 1 nonempty inputs.
+@derive(Copy, Eq, Show)
+pub enum Error { TooManyIntervals }
+
+/// Add a nonempty interval. Empty or reversed spans are ignored.
+/// A failed addition leaves the builder unchanged.
+pub fn ProfileBuilder.add(mut b: ProfileBuilder, begin: u32, end: u32) fails { Error } {
+    if end <= begin { return }
+    if b.starts.len() == std.u32.MAX.to_u64() { fail Error.TooManyIntervals }
+    b.starts.push(begin)
+    b.ends.push(end)
+}
+
+@derive(Copy)
+priv struct Point {
+    priv pos: u32
+    priv covered: u32
+    priv starts: u32
+    priv ends: u32
+}
+
+/// Read-only cumulative counts and union lengths at distinct endpoints.
+pub struct Profile {
+    priv points: Vec<Point>
+    priv pages: Vec<u64>
+    priv shift: u64
+}
+
+/// Sort both sets of endpoints and combine changes at the same position.
+pub fn ProfileBuilder.build(move b: ProfileBuilder) -> Profile {
+    let n = b.starts.len()
+    std.slice.sort_by_key(mut b.starts.slice_mut(0, n), { x => x })
+    std.slice.sort_by_key(mut b.ends.slice_mut(0, n), { x => x })
+    let starts = b.starts.view_of()
+    let ends = b.ends.view_of()
+    let points: Vec<Point> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    let last: u32 = 0
+    let covered: u32 = 0
+    while j < n {
+        let pos = if i < n { std.num.min(starts[i], ends[j]) } else { ends[j] }
+        if i > j { covered += pos - last }
+        while i < n && starts[i] == pos { i += 1 }
+        while j < n && ends[j] == pos { j += 1 }
+        points.push(Point { pos, covered, starts: i.to_u32(), ends: j.to_u32() })
+        last = pos
+    }
+    // Scale the page size with the number of changes. Widely separated
+    // intervals must not force an allocation proportional to the axis.
+    let shift: u64 = 0
+    let budget = std.num.max(1, points.len() / 4)
+    while (last.to_u64() >> shift) > budget { shift += 1 }
+    let count = 1 + (last.to_u64() >> shift)
+    let pages = Vec.with_capacity<u64>(count + 1)
+    let at: u64 = 0
+    for page in 0..count {
+        let first = (page << shift).to_u32()
+        while at < points.len() && points[at].pos < first { at += 1 }
+        pages.push(at)
+    }
+    pages.push(points.len())
+    Profile { points, pages, shift }
+}
+
+// Number of endpoints at or before pos.
+@inline(always)
+priv fn after_position(p: Profile, pos: u32, first: u64) -> u64 {
+    let points = p.points.view_of()
+    let page = pos.to_u64() >> p.shift
+    if page + 1 >= p.pages.len() { return points.len() }
+    let lo = std.num.max(first, p.pages[page])
+    let hi = p.pages[page + 1]
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if points[mid].pos <= pos { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+@inline(always)
+priv fn length_at(point: Point, pos: u32) -> u32 {
+    if point.starts == point.ends { point.covered }
+    else { point.covered + (pos - point.pos) }
+}
+
+/// How many source intervals cover this position?
+pub fn Profile.depth(p: Profile, pos: u32) -> u64 {
+    let i = after_position(p, pos, 0)
+    if i == 0 { return 0 }
+    let prev = p.points[i - 1]
+    (prev.starts - prev.ends).to_u64()
+}
+
+/// Count overlaps and covered bases using the changes up to each endpoint.
+/// The cost is independent of the number of matching intervals.
+pub fn Profile.coverage(p: Profile, begin: u32, end: u32) -> Coverage {
+    if end <= begin { return Coverage {} }
+    let points = p.points.view_of()
+    let i = after_position(p, begin, 0)
+    let stopped: u32 = 0
+    let before: u32 = 0
+    if i != 0 {
+        let left = points[i - 1]
+        stopped = left.ends
+        before = length_at(left, begin)
+    }
+    if i == points.len() || points[i].pos >= end {
+        if i == 0 { return Coverage {} }
+        let n = points[i - 1].starts - stopped
+        return Coverage { count: n.to_u64(), bases: if n == 0 { 0 } else { end - begin } }
+    }
+    // Count starts strictly before end, minus ends at or before begin.
+    // Between adjacent points the covered length grows by zero or one
+    // per position, regardless of the number of active intervals.
+    let j = after_position(p, end - 1, i + 1)
+    let right = points[j - 1]
+    Coverage { count: (right.starts - stopped).to_u64(), bases: length_at(right, end) - before }
+}

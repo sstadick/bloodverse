@@ -1,0 +1,14 @@
+Package {
+    name: "cram_example"
+    entry: "cram_example.main"
+    caps: [.Env, .Fs, .Stdio, .Scheduler]
+    deps: [
+        Dep { name: "cramcodecs" }
+        Dep { name: "cramextras", allow_ffi: true }
+        Dep { name: "cram", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "seqair", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "bgzf", caps: [.Fs, .Stdio, .Scheduler] }
+        Dep { name: "io", caps: [.Fs, .Stdio] }
+        Dep { name: "bstr" }
+    ]
+}

@@ -1,0 +1,112 @@
+namespace tsv
+
+test "quotes, BOM, CRLF and all refill boundaries" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("rows")?
+        let bytes: Vec<u8> = b"\xef\xbb\xbf\r\n\"a\t\"\"b\nc\"\t12\t\r\n\tz\ry\t\xff"
+        std.sys.Fs.write(path, bytes)?
+        for cap in 1..40 {
+            let fd = std.sys.Fs.open(path, .Read)?
+            let input = io.Reader.from_file(move fd, cap)
+            let r = Reader.new(move input)
+            defer r.close_quiet()
+            assert r.next()?
+            let row = r.row()
+            assert row.number == 1 && row.len() == 3
+            assert bstr.equal(row.field(0), "a\t\"b\nc")
+            assert bstr.equal(row.field(1), "12") && row.field(2).len() == 0
+            let out = std.bytes.Bytes.new()
+            push_field(mut out, row.field(0))
+            assert bstr.equal(out, "\"a\t\"\"b\nc\"")
+            assert r.next()?
+            assert r.row().len() == 2 && bstr.equal(r.row().field(1), "z")
+            assert r.next()?
+            assert !r.row().is_utf8()
+            assert !r.next()?
+        }
+    }
+}
+
+test "batch and single-row traversal can alternate after a callback error" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("visits")?
+        let bytes = bstr.repeatn("a\t0\t1\t2\n", 12)
+        bytes.push_str("b\t1\t2\t3\r\n\"c\"\t2\t3\t4\n")
+        bytes.push_bytes(b"\xff\t1\t2\t3\nd\t4\t5\t6\n")
+        std.sys.Fs.write(path, bytes.into_vec())?
+        for cap in [1u64, 7, 31, 32, 64, 256] {
+            let fd = std.sys.Fs.open(path, .Read)?
+            let r = Reader.new(io.Reader.from_file(move fd, cap))
+            defer r.close_quiet()
+            let n: u64 = 0
+            let stopped = false
+            r.visit_with({ mut input, need => let _ = input.peek(need)? }, { row =>
+                n += 1
+                assert row.number == n && row.len() == 4
+                if row.plain_bytes() is .Some(line) { assert bstr.equal(line, "a\t0\t1\t2") }
+                if n == 3 { fail Error { record: n, message: "stop" } }
+            }) catch {
+                Error { record, message } => { stopped = record == 3 && message == "stop" }
+                e => fail e
+            }
+            assert stopped && n == 3 && r.next()?
+            assert r.row().number == 4
+            n += 1
+            r.visit_with({ mut input, need => let _ = input.peek(need)? }, { row =>
+                n += 1
+                assert row.number == n && row.len() == 4 && row.is_utf8() == (n != 15)
+                if n == 14 { assert row.plain_bytes().is_none() && bstr.equal(row.field(0), "c") }
+                if n == 16 { assert bstr.equal(row.field(0), "d") }
+            })?
+            assert n == 16 && !r.next()?
+        }
+    }
+}
+
+test "copy contiguous rows around the vector boundary, including a CR terminator" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = dir.join("copy")?
+        let bytes = std.bytes.Bytes.new()
+        for width in 0..40 {
+            bytes.push_bytes(bstr.repeatn("x", width))
+            bytes.push_str("\t\tz\t")
+            if width == 35 { bytes.push_byte('\r') } else { bytes.push_byte('\n') }
+        }
+        bytes.push_str("\"quoted\"\t\tz\t\nuntouched\ttext\n")
+        std.sys.Fs.write(path, bytes.into_vec())?
+        for cap in [1u64, 16, 31, 32, 33, 64, 4096] {
+            let fd = std.sys.Fs.open(path, .Read)?
+            let r = Reader.new(io.Reader.from_file(move fd, cap))
+            defer r.close_quiet()
+            let count: u64 = 0
+            let copies = std.bytes.Bytes.new()
+            copies.push_byte('!')
+            let expected = std.bytes.Bytes.new()
+            expected.push_byte('!')
+            r.visit_with({ mut input, need => let _ = input.peek(need)? }, { row =>
+                count += 1
+                if count <= 40 {
+                    assert row.len() == 4 && row.field(0).len() == count - 1
+                    assert row.field(1).is_empty() && row.field(3).is_empty()
+                    assert bstr.equal(row.field(2), "z")
+                }
+                let copied = row.push_plain(mut copies)
+                if row.plain_bytes() is .Some(line) {
+                    expected.push_bytes(line)
+                    expected.push_byte('\n')
+                    assert copied
+                } else { assert !copied }
+                if count == 41 { assert !copied && bstr.equal(row.field(0), "quoted") }
+                if cap == 4096 && count <= 40 { assert copied }
+                assert bstr.equal(copies, expected)
+            })?
+            assert count == 42
+        }
+    }
+}

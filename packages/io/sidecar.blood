@@ -1,0 +1,17 @@
+namespace io
+
+/// Choose POSIX permissions for a staged companion file. Use 0644 for a
+/// new path. Preserve existing permission bits and reject non-regular
+/// destinations and detectable aliases of the input. This is a check
+/// at one point in time and assumes a trusted parent directory.
+pub fn sidecar_mode(source: str, path: str) -> u32 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dst = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return 420
+        e => fail e
+    }
+    let src = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(source))?
+    if dst.kind != .File || (src.file_id().is_some() && src.file_id() == dst.file_id()) {
+        fail std.sys.io(.Invalid, path)
+    }
+    dst.mode.to_u32() & 511
+}
