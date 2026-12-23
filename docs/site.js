@@ -91,6 +91,20 @@ theme.addEventListener("click", () => {
   try { localStorage.setItem("bloodverse-theme", selected); } catch {}
 });
 
+// Keep wide examples and tables reachable with the keyboard without adding
+// a tab stop to every block that already fits on the page.
+const scrollers = document.querySelectorAll("main > pre, main > table, .report-table, .tablewrap");
+function updateScrollAccess() {
+  for (const el of scrollers) {
+    if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) el.tabIndex = 0;
+    else el.removeAttribute("tabindex");
+  }
+}
+document.fonts.ready.then(updateScrollAccess);
+window.addEventListener("resize", updateScrollAccess);
+const liveTable = document.querySelector(".tablewrap table");
+if (liveTable) new ResizeObserver(updateScrollAccess).observe(liveTable);
+
 const catalogueFilter = document.querySelector("#package-filter");
 if (catalogueFilter) {
   const rows = [...document.querySelectorAll(".catalog tbody tr")];

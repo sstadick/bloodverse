@@ -1,7 +1,7 @@
 namespace coverage
 
-// Keep the compact, direct path within one typical Perbase chunk. For a
-// wider axis, allocate full counters only for pages containing endpoints.
+// Use compact counters for short axes. For wider axes, allocate full
+// counters only on pages containing endpoints.
 priv const GROUP: u64 = 64
 priv const DIRECT: u32 = 1048576
 priv const SHIFT: u64 = 13

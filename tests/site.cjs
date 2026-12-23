@@ -129,6 +129,8 @@ async function tables(page) {
   await fits(page);
   const report = page.locator("#elapsed-seconds + .report-table");
   assert.equal(await report.locator("tbody tr").count(), 29);
+  await report.focus();
+  assert(await report.evaluate(el => el === document.activeElement && el.tabIndex === 0));
   const fixed = await report.evaluate(container => {
     const headings = container.querySelectorAll("thead th");
     const positions = () => Array.from(headings).slice(0, 2).map(th => {

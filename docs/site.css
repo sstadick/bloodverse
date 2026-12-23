@@ -47,7 +47,10 @@
 [hidden] { display: none !important; }
 body, h1, h2, h3 { margin: 0; }
 a { color: var(--accent); text-underline-offset: 4px; text-decoration: none; }
-a:hover { text-decoration: underline; }
+main :is(p, li, td) a, footer span a, a:hover { text-decoration: underline; text-decoration-thickness: 1px; }
+.hero h1 + p a, .hero p:last-child a:not(:hover), .catalog a:not(:hover), .package-links a:not(:hover) {
+  text-decoration: none;
+}
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; }
 button, a { touch-action: manipulation; }
@@ -124,7 +127,8 @@ th { background: var(--panel); color: var(--muted); font-weight: 400; }
 body[data-page="api"] h2 { text-transform: none; letter-spacing: 0; font-size: 23px; color: var(--ink); }
 section { padding: 18px 0; border-bottom: 1px solid var(--rule); }
 section h3 { margin: 0; font-size: 16px; }
-section pre { margin: .75rem 0; }
+section pre { margin: .75rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre:has(.language-sh) { white-space: pre-wrap; overflow-wrap: anywhere; }
 section:target { border-left: 3px solid var(--brand); padding-left: 18px; }
 .src { color: var(--muted); font-size: 13px; }
 .filename { font-size: 19px; letter-spacing: 0; }
@@ -162,6 +166,7 @@ footer span { margin-left: auto; }
 .catalog td { vertical-align: middle; }
 .catalog td:first-child { width: 16%; }
 .catalog td:first-child a code { font-size: 15px; }
+.catalog thead th { white-space: nowrap; }
 .catalog td:nth-child(3) { color: var(--muted); width: 29%; font-size: 13px; }
 .catalog td:nth-child(3) code { padding: 0; background: transparent; }
 .catalog :is(th, td):last-child { padding-right: 0; text-align: right; }
