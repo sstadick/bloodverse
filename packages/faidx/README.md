@@ -8,6 +8,8 @@ Detection uses the gzip magic bytes, so the filename extension is optional.
 
 `parse` works on in-memory index bytes and does no I/O.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#faidx) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/faidx.zip)
+
 ```blood
 namespace example
 
@@ -41,14 +43,6 @@ reader checks the LF or CRLF separators crossed by a request. It detects
 truncated input and impossible index layouts. Rebuild the indexes after
 editing a file, since valid offsets alone cannot detect a stale index.
 
-From the repository root, `make faidx-example` builds the
-[range reader](../../examples/faidx/main.blood). Use
-`target/faidx --index reference.fa` to generate `reference.fa.fai`.
-For BGZF, the same command creates the matching `.gzi` in the same pass.
-[The indexer](../../examples/faidx/index.blood) validates the complete
-input before writing. It replaces existing regular index files. Each file
-is published atomically, so a write error between the two renames may
-require rerunning the command. Run
-`target/faidx reference.fa chr1 0 8 chr1 59 64` to print two slices.
-[The interoperability tests](../../tests/hts.py) compare random slices
-to pysam and the original bytes.
+The [index tests](index_tests.blood) cover invalid layouts. The
+[reader tests](reader_tests.blood) exercise range queries and error
+handling.

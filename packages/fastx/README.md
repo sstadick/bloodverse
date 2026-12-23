@@ -5,6 +5,8 @@ package depends on [`bstr`](../bstr/README.md) and [`io`](../io/README.md).
 It accepts non-UTF-8 data when streaming. It preserves the original
 case and joins wrapped lines, dropping LF or CRLF terminators.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#fastx) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/fastx.zip)
+
 ```blood
 namespace example
 
@@ -32,7 +34,7 @@ Finish with a borrowed record before advancing the reader.
 ## Index creation
 
 Call `reader.index(mut out)?` at the start of a plain file to append
-[`.fai` text](../faidx/README.md) to a `std.bytes.Bytes` buffer. During
+[`.fai` text](https://sstadick.github.io/bloodverse/packages/faidx/index.html) to a `std.bytes.Bytes` buffer. During
 indexing, the reader counts sequence bytes instead of joining entire
 sequences. It retains the index, names and enough input for the longest
 line. Names must be unique and valid UTF-8. Sequences must be nonempty
@@ -40,9 +42,9 @@ and consistently wrapped, with only the final line allowed to be
 shorter. FASTQ quality lines must use the same layout as the sequence.
 An indexing failure restores the previous output length.
 
-`Reader<S>` accepts any `io.BufRead`. For [BGZF](../bgzf/README.md),
+`Reader<S>` accepts any `io.BufRead`. For [BGZF](https://sstadick.github.io/bloodverse/packages/bgzf/index.html),
 use `next_with` or `index_with` and a refill callback such as
 `{ mut source, n => let _ = source.peek(n)? }`. Recover the original
-source with `into_source()` to close it. See
-[the index example](../../examples/faidx/index.blood) for collecting
-the `.gzi` offsets during the same read.
+source with `into_source()` to close it. To build a `.gzi` at the same
+time, start index collection on the BGZF reader before the first
+read, then take the index from the recovered reader after EOF.

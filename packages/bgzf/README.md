@@ -5,6 +5,8 @@ Read, seek and write BGZF streams in Blood. Uses [`io`](../io/README.md),
 block format is specified in [SAM v1, section 4.1](https://samtools.github.io/hts-specs/SAMv1.pdf).
 The example copies a BGZF stream on stdin to plain stdout.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#bgzf) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/bgzf.zip)
+
 ```blood
 namespace example
 
@@ -92,5 +94,4 @@ and fails validation.
 - `flush()?` seals a partial block. `close()?` finishes output and writes
   the EOF marker. Call `abort()` on write failure to discard staged files.
 
-[Reader and writer use in Perbase](../../bins/perbase/main.blood) ·
-[Independent zlib checks](../../tests/bgzf.py)
+[Reader tests](reader_tests.blood) · [Writer tests](writer_tests.blood) · [Index tests](gzi_tests.blood)

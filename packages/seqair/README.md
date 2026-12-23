@@ -6,6 +6,8 @@ parser reads little-endian fields from borrowed buffers. It uses
 [`io`](../io/README.md) for files and [`bstr`](../bstr/README.md) for
 byte operations. This example prints query names from BAM on stdin.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#seqair) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/seqair.zip)
+
 ```blood
 namespace example
 
@@ -49,12 +51,7 @@ four to get the length. The parser checks field bounds, tag sizes,
 opcodes and sequence consumption. It resolves the `CG:B,I` extension
 for long CIGARs and keeps the original auxiliary bytes available.
 
-Query names must contain just one NUL, at the end. When a name including
-its terminator spans 33 to 64 bytes, the parser checks its first and
-last 32 bytes with two vector loads. They may overlap. Other lengths
-use bounded byte search. The [reader comparison](../../bench/README.md#bam-decoding-and-counting)
-also measures `bstr.find_byte` on subslices and checks the effect of
-forced inlining.
+Query names must contain just one NUL, at the end.
 
 Call `record.aux_fields()` and advance the cursor with `next()` to
 borrow optional fields in order. Each `AuxField` exposes the two-byte
@@ -82,9 +79,6 @@ outside the BAM alphabet and `.` map to `N`. The parser checks decimal
 field ranges and converts Phred+33 to raw scores.
 
 ## Output
-
-Use [cram.Writer](../cram/README.md#write-reference-free-cram) to send
-records or caller-owned alignments to a self-contained CRAM file.
 
 Call `header.write_bam(mut writer)?` once on a fresh `bgzf.Writer`, then
 `record.write_bam(mut writer)?` for each alignment. Close the writer to
@@ -114,8 +108,7 @@ round-trip formatting. Numeric qualities above 93 cannot be represented
 as standard Phred+33. A first quality of 255 indicates missing scores.
 
 Both readers have `into_parts()` so a program can keep the owned header
-while advancing the records. See the [transcoder](../../examples/transcode/main.blood)
-for SAM, BAM, pipes and parallel compression.
+while advancing the records.
 
 ## Indexed access
 
@@ -173,27 +166,9 @@ seekable BAM reader. It rewinds and validates coordinate order, including
 a final group of unplaced records. It serializes one reference at a
 time into a `Vec<u8>`, including per-reference counts and the final
 unplaced count. Write BAI directly. Write CSI through `bgzf.Writer`.
-The example stages the index before replacing an existing file.
 If several indexes exist, remove stale ones before querying.
 
-## Try it
-
-```sh
-make bam-example transcode-example
-target/transcode sam bam sorted.sam 4 > reads.bam
-target/bam --csi reads.bam
-target/bam reads.bam
-target/bam reads.bam chr1 0 150 chr2 400 630
-target/transcode bam sam reads.bam > copy.sam
-```
-
-The [example](../../examples/bam/main.blood) outputs name, reference ID,
-start, end, flags, mapping quality, CIGAR, sequence and the quality sum.
-The [handwritten fixtures](../../tests/bam.py) exercise split blocks,
-duplicate ranges and corrupt input. [Comparisons with pysam](../../tests/hts.py)
-check record summaries, transcodes, index counts and the order of
-overlapping records. [Round-trip fixtures](../../tests/transcode.py)
-exercise optional fields, long reads and malformed text.
+[Reader tests](reader_tests.blood) · [Index tests](index_tests.blood) · [Record tests](record_tests.blood)
 
 See [SAM v1 sections 4 and 5](https://samtools.github.io/hts-specs/SAMv1.pdf)
 and the [CSI specification](https://samtools.github.io/hts-specs/CSIv1.pdf).

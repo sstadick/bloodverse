@@ -4,6 +4,8 @@ Stream tab-separated records from [`io.Reader`](../io/README.md). Reads
 arbitrary bytes. Call `row.is_utf8()` when an application requires text.
 The reader imposes no column schema.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#tsv) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/tsv.zip)
+
 ```blood
 namespace example
 
@@ -29,8 +31,7 @@ pub fn main() -> u8 {
 }
 ```
 
-The example counts records containing at least two fields. See
-[Perbase](../../bins/perbase/merge.blood) for field validation.
+The example counts records containing at least two fields.
 After `next()` returns true, `row()` borrows the current record until the
 next call. `row.number` starts at one and counts nonempty logical records.
 `row.field(i)` accepts a zero-based index below `row.len()`.
@@ -63,8 +64,8 @@ the line terminator. It returns `None` when the parser used scratch
 space, including for quoted input. `row.push_plain(mut out)` appends the
 same bytes with an LF and returns `true`. When the bytes are unavailable
 it returns `false` and leaves `out` unchanged. Validate the fields before
-copying if the output requires a particular spelling. See the
-[Perbase merge loop](../../bins/perbase/merge.blood) for an example.
+copying if the output requires a particular spelling. The
+[reader tests](reader_tests.blood) cover borrowed and quoted records.
 
 ## Other input sources
 
@@ -76,5 +77,4 @@ The callback can return the source's own errors.
 
 For example, both plain and BGZF sources support the callback
 `{ mut source, n => let _ = source.peek(n)? }`. Use `into_source()` to
-recover the input after the current record and close it. See
-[Perbase's stream function](../../bins/perbase/main.blood) for both forms.
+recover the input after the current record and close it.

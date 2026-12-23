@@ -3,6 +3,8 @@
 Stable, ascending integer-key sorting with reusable scratch space.
 The package has no runtime dependencies beyond Blood.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#radix) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/radix.zip)
+
 ```blood
 namespace example
 
@@ -20,13 +22,9 @@ pub fn main() {
 slice and a pure function returning `u64`. The key can be evaluated
 multiple times. Equal keys keep their input order.
 
-Small inputs use `insertion_sort`. Larger unsorted inputs use two
-buffers of 16-byte key and index pairs. The sort skips constant bytes,
-scatters from the least significant varying byte upwards, then permutes
-the original values in place. Only the final permutation moves payloads.
-Already sorted input uses no scratch.
+Already sorted input uses no scratch. When sorting repeated batches,
+keep the scratch object alive between calls. It retains capacity for
+two buffers of key and index pairs. Each pair uses 16 bytes.
 
-See the [comparison with Blood's key sort](../../bench/README.md#intervals-and-sorting).
-On the measured 32-bit coordinate workloads Blood's built-in sort won.
-For repeated calls the [tests](sort_tests.blood) check allocation-free
-scratch reuse, stable duplicates, owning strings and the full key width.
+The [tests](sort_tests.blood) check allocation-free scratch reuse, stable
+duplicates, owning strings and the full key width.

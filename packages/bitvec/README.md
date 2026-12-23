@@ -1,8 +1,10 @@
 # bitvec
 
 A packed flag array with a logical length independent of which bits are set.
-The whole package is portable on its own. Its [Goose counterpart](https://github.com/sstadick/goose-bitvec)
-is used to record the positions where depth changes in a genomic interval.
+Use a vector for membership tests, to mark changed positions or to
+visit a sparse selection in ascending order.
+
+[API reference](https://sstadick.github.io/bloodverse/api.html#bitvec) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/bitvec.zip)
 
 ```blood
 namespace example
@@ -21,8 +23,6 @@ pub fn main() {
     assert hits == 65
 }
 ```
-
-[Use a library](../../README.md#use-a-library) · [Measurements](../../bench/README.md#bit-vectors)
 
 ## Operations
 
@@ -46,9 +46,5 @@ up. The final word's unused bits stay zero after shrinking or regrowing.
 Mutations are local to one writer. Share a read-only view or give each
 worker its own vector.
 
-Range operations mask the edges and process interior words in bulk. The
-iterator skips groups of empty words, enumerates full words in order and
-clears the low set bit on partially filled words. Use the
-[benchmarks](../../bench/bitvec/main.blood) to compare your workloads with
-`std.BitSet`. The [tests](bitvec_tests.blood) check a byte-per-flag model,
-ranges crossing word boundaries, early termination and allocation-free reuse.
+The [tests](bitvec_tests.blood) compare the vector with a byte per flag.
+They cover word boundaries, early termination and allocation-free reuse.

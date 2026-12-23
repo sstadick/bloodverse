@@ -5,6 +5,8 @@ Read BED intervals and individual VCF or BCF positions into a reusable
 names and sets the coordinate range of each reference. This example reads
 BED on standard input and counts nonempty intervals on a 100-base axis.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#regions) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/regions.zip)
+
 ```blood
 namespace example
 
@@ -29,8 +31,8 @@ pub fn main() -> u8 {
 
 For a single BED line, `regions.bed(line, record)?` borrows the name
 from the input and parses the first three fields. Use the coordinates
-directly or map the name to your own sequence IDs, as in the
-[BED coverage example](../../bench/bedcov/main.blood).
+directly or map the name to your own sequence IDs with a resolver like
+the one above.
 
 Use `regions.read(path, .Variants, resolve, mut rows)?` for VCF or BCF
 and `.Bed` for BED. Files can be plain or BGZF. `read_with` takes a

@@ -4,6 +4,8 @@ Parse options from a slice of strings. The parser is independent of
 the process environment and file system. It leaves defaults, numeric
 validation, usage text and subcommand selection to the application.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#opts) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/opts.zip)
+
 ```blood
 namespace example
 
@@ -41,4 +43,5 @@ switches and positionals. Stop at `None` or the first error.
 - An unknown option, a repeated valued option or a missing value
   produces `opts.Error` with a printable `message`.
 
-See the [tests](parser_tests.blood) and [Perbase options](../../bins/perbase/options.blood).
+See the [parser tests](parser_tests.blood) for examples of valid arguments
+and error messages.

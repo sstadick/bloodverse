@@ -18,3 +18,11 @@ https://github.com/sstadick/mojoverse
 https://github.com/sstadick/jaiverse
 https://github.com/sstadick/perbase
 https://github.com/sstadick/goose-perbase
+
+The documentation includes two fonts under the SIL Open Font License 1.1.
+OpenMono Kinky Regular comes from anomalyco/openmono v1.002.
+Anton Regular is the Latin web font from Google Fonts, revision 27.
+See docs/fonts/openmono-OFL.txt and docs/fonts/anton-OFL.txt.
+
+https://github.com/anomalyco/openmono/tree/v1.002
+https://github.com/google/fonts/tree/main/ofl/anton

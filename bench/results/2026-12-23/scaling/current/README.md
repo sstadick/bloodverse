@@ -182,7 +182,7 @@ Median user plus system time summed across all threads.
 ## Repeating the comparison
 
 Rebuild and prepare the [benchmark inputs](../../../../fixtures.md).
-The [replay command](../../../../README.md#replay-a-saved-table)
+The [replay command](../../../../perbase.md#replay-a-saved-table)
 validates the BAM, BAI, merge input, command options and output hashes.
 Replace the executable paths with your local comparison builds, or
 omit `--program` to measure only Blood.

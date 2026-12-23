@@ -4,6 +4,8 @@ Use one interface for [BAM](../seqair/README.md) and [CRAM](../cram/README.md)
 records. The first four bytes select the format. The reader retains any
 buffered bytes and returns a `seqair.Header` and a linear record stream.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#alignments) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/alignments.zip)
+
 ```blood
 namespace example
 
@@ -24,7 +26,7 @@ pub fn main() -> u8 {
 ```
 
 The example uses only the decoders implemented in Blood. For CRAM with
-bzip2 or XZ blocks, see the [optional system decoders](../cramextras/README.md).
+bzip2 or XZ blocks, see the [optional system decoders](https://sstadick.github.io/bloodverse/packages/cramextras/index.html).
 
 For files, use `alignments.Records.open(path, reference)?`. Both constructors
 accept an optional indexed FASTA path and an optional [CRAM field
@@ -43,7 +45,7 @@ and index between workers. Each worker calls
 half-open interval. Call `r.next_in(header, mut cursor)?` until `.None`.
 Use the record before advancing. Call `fetch` again to replace the query.
 Keep the header, file and index together. Do not interleave sequential and
-indexed reads. See [Perbase's worker loop](../../bins/perbase/parallel.blood).
+indexed reads on the same stream.
 
 For scheduling, `index.may_overlap(tid, begin, end)` rules out
 regions that do not meet any candidate blocks. Coarse ranges can

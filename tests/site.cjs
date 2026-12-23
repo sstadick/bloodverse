@@ -1,24 +1,50 @@
-// Optional browser checks for the generated, fully offline reference.
+// Check a local build by default or supply the deployed site root as the first argument.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const {resolve} = require("node:path");
 const {pathToFileURL} = require("node:url");
 const {chromium} = require("playwright");
 
-const url = file => pathToFileURL(resolve("target/docs", file)).href;
+const base = process.argv[2] || pathToFileURL(resolve("target/docs") + "/").href;
+const offline = base.startsWith("file:");
+const url = file => new URL(file, base).href;
+const samples = new Set();
 
 async function fits(page) {
-  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth + 1), page.url());
+  assert(await page.locator("body").evaluate(async body => {
+    await document.fonts.ready;
+    return body.scrollWidth <= innerWidth + 1;
+  }), page.url());
 }
 
 async function guide(page) {
   await page.goto(url("index.html"));
   await fits(page);
-  assert(await page.locator("#performance ~ table thead").isVisible());
-  assert.equal(await page.locator("#performance ~ table th").count(), 7);
+  const rows = page.locator(".catalog tbody tr");
+  const names = new Set(await page.evaluate(() => window.entries.map(entry => entry.package)));
+  assert.equal(await rows.count(), names.size);
+  assert.doesNotMatch(await page.locator("main").innerText(), /perbase/i);
+  for (const row of await rows.all()) {
+    const name = await row.locator("td a code").textContent();
+    assert(names.delete(name), name);
+    assert.equal(await row.locator("a[download]").getAttribute("href"), "downloads/" + name + ".zip");
+  }
+  await page.click("#theme");
+  assert.equal(await page.locator("#theme").getAttribute("aria-pressed"), "true");
+  await page.click("#theme");
   if (await page.locator("#menu").isVisible()) await page.click("#menu");
-  await page.locator("nav").getByText("bstr", {exact: true}).click();
+  await page.locator("#nav").getByText("Binaries").click();
+  await page.waitForURL("**/bins/index.html");
+  assert(await page.locator('main a[href="perbase/index.html"]').isVisible());
+  await fits(page);
+  await page.click(".brand");
+  await page.fill("#package-filter", "No such package");
+  assert.equal(await page.innerText("#package-count"), "0");
+  await page.fill("#package-filter", "bstr");
+  assert.equal(await page.innerText("#package-count"), "1");
+  await page.locator(".catalog").getByText("bstr", {exact: true}).first().click();
   await page.waitForURL("**/packages/bstr/index.html");
+  assert.equal(await page.locator(".package-links a[download]").getAttribute("download"), "bstr.zip");
   await page.keyboard.press("/");
   await page.keyboard.type("parse_u64");
   assert.equal(await page.locator("#result-0 code").textContent(), "bstr.parse_u64");
@@ -47,6 +73,7 @@ async function comparison(page) {
 
 async function tables(page) {
   await page.goto(url("bench/results/index.html"));
+  assert.equal(await page.inputValue("#suite"), "bstr");
   const suites = await page.locator("#bench-data").evaluate(n =>
     JSON.parse(n.textContent).map(t => [t.key, t.rows.length]));
   const rows = page.locator("#bench tbody tr");
@@ -56,7 +83,11 @@ async function tables(page) {
     assert.equal(await rows.count(), n, key);
     const targets = await page.locator("#samples a, #method a").evaluateAll(links => links.map(a => a.href));
     assert(targets.length >= 2);
-    for (const file of targets) assert(fs.existsSync(new URL(file)), file);
+    for (const file of targets) {
+      assert(file.startsWith(base), file);
+      if (offline) assert(fs.existsSync(new URL(file)), file);
+      else samples.add(file);
+    }
     const metrics = await page.locator("#metric option").evaluateAll(options => options.map(o => o.value));
     if (metrics.length > 1) {
       for (const metric of metrics) {
@@ -94,6 +125,7 @@ async function tables(page) {
   await fits(page);
 
   await page.click("#method a");
+  await page.waitForURL("**/scaling/current/index.html");
   await fits(page);
   const report = page.locator("#elapsed-seconds + .report-table");
   assert.equal(await report.locator("tbody tr").count(), 29);
@@ -152,17 +184,27 @@ async function main() {
   try {
     for (const width of [1360, 320]) {
       const page = await browser.newPage({viewport: {width, height: 850},
-        colorScheme: width === 320 ? "dark" : "light", offline: true});
-      page.setDefaultTimeout(5000);
+        colorScheme: width === 320 ? "dark" : "light", offline});
+      page.setDefaultTimeout(offline ? 5000 : 15000);
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
       page.on("requestfailed", req => errors.push(req.url()));
+      page.on("response", res => { if (res.status() >= 400) errors.push(res.url()); });
       await guide(page);
       await comparison(page);
       await tables(page);
       assert.deepEqual(errors, []);
-      console.log("Offline documentation and benchmarks passed at", width, "px");
+      console.log("Documentation and benchmarks passed at", width, "px on", base);
       await page.close();
+    }
+    if (!offline) {
+      const context = await browser.newContext();
+      for (const file of samples) {
+        const response = await context.request.head(file);
+        assert(response.ok(), file);
+      }
+      console.log("Verified", samples.size, "linked reports and samples");
+      await context.close();
     }
   } finally {
     await browser.close();

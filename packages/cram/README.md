@@ -5,6 +5,8 @@ and build or query a CRAI index. Each record is a borrowed
 [`seqair.Record`](../seqair/README.md#record-access), with the same
 zero-based positions, packed CIGAR and base access as BAM.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#cram) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/cram.zip)
+
 ```blood
 namespace example
 
@@ -17,23 +19,14 @@ pub fn main() -> u8 {
 
 ## Stream records
 
-[The example program](../../examples/cram/main.blood) emits SAM. Use an
-indexed local FASTA for external references. Pass `-` to the example,
-or an empty reference path to the library, for reference-free files or
-slices with an embedded reference. No URL or header path is followed.
-
-```sh
-make cram-example
-target/cram --crai reads.cram
-target/cram reads.cram reference.fa > reads.sam
-target/cram self-contained.cram - > self-contained.sam
-target/cram reads.cram reference.fa chr1 200 450 chr2 0 100
-```
+Use an indexed local FASTA for files with external references. Pass an
+empty reference path for reference-free files or slices with embedded
+references. The reader never follows a URL or a path from the header.
 
 For a pure Blood reader, provide `std.sys.Host` and `cramcodecs.Builtin`
 at the entry point. To enable bzip2 or XZ blocks, provide `std.sys.Host`,
 `cramextras.Native` and `cramextras.System` instead. See the
-[system provider](../cramextras/README.md) for the manifest entries.
+[system provider](https://sstadick.github.io/bloodverse/packages/cramextras/index.html) for the manifest entries.
 
 `Reader.open(path, reference)?` returns a linear reader. Defer
 `reader.close_quiet()` and call `reader.next()?` until `.None`.
@@ -48,20 +41,9 @@ The writer stores bases, qualities, names, ordered tags and detached
 mate fields without a reference FASTA. It produces one multi-reference
 slice per container. Use a sorted input if you plan to create an index.
 
-```sh
-make cram-example
-target/cram --from-bam reads.bam > reads.cram
-target/cram --from-sam reads.sam 2 0 5000 > reads-3.0.cram
-target/cram --crai reads.cram
-target/cram reads.cram - > check.sam
-```
-
-The three optional numbers are compression level, minor version and
-maximum records per slice. Use `-` for stdin. Pass an `io.Writer` to
-`cram.Writer.new` for a file, stdout or an atomic destination. The
-writer needs `std.sys.Fs` and `std.sys.Stdio`. Encoding uses Blood's
-[DEFLATE library](../deflate/README.md) and needs no external provider.
-The [example](../../examples/cram/main.blood) handles both SAM and BAM.
+Pass an `io.Writer` to `cram.Writer.new` for a file, stdout or an atomic
+destination. The writer needs `std.sys.Fs` and `std.sys.Stdio`. Encoding
+uses [deflate](../deflate/README.md) and needs no external provider.
 
 ```blood
 let (h, rows) = seqair.Reader.open(path)?.into_parts()
@@ -109,10 +91,8 @@ or use entropy codecs.
 `cram.build_index(path, mut out)?` writes plain CRAI text to a `Vec<u8>`.
 It checks coordinate order and compressed block CRCs in one pass. It
 reads positions and reference spans without loading FASTA or materializing
-SAM records. Multi-reference slices have one entry per reference. The
-example's `--crai` command writes BGZF to `reads.cram.crai` with an atomic
-rename after a successful scan. Existing regular file permissions survive.
-It rejects symlinks and aliases of the source file.
+SAM records. Multi-reference slices have one entry per reference. Save the result
+beside the CRAM file, for example as `reads.cram.crai`.
 
 `Index.open_for(path)?` looks for `reads.cram.crai` and then `reads.crai`.
 Plain, gzip and BGZF indexes are accepted. `parse_index` consumes plain
@@ -166,11 +146,4 @@ slices use an initial pass to size the reference windows. The FASTA may be
 [plain or BGZF](../faidx/README.md). The index builder works on existing CRAM
 files. Use [seqair](../seqair/README.md) to write alignments as SAM or BAM.
 
-The [writer benchmark](../../bench/results/2026-12-23/README.md#reference-free-cram-output)
-compares time, peak memory and file size with samtools on the same input.
-[Writer checks](../../tests/cram_writer.py) validate lengths, CRCs and
-block compression. [Independent decoding tests](../../tests/cram_output.py)
-check Blood files against the original BAM with HTSlib.
-[Compatibility tests](../../tests/cram.py) compare all record fields,
-tags, CRAI rows, shuffled queries with both index writers and readers,
-and both Perbase commands on generated files.
+[Field selection tests](fields_tests.blood) · [Index tests](index_tests.blood) · [Writer tests](writer_tests.blood)

@@ -5,6 +5,8 @@ in Blood. The package has no I/O capability or third-party runtime dependency.
 Give each worker one decoder and reuse its output buffer. The example
 uses a verbatim block inside an rANS Nx16 frame.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#cramcodecs) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/cramcodecs.zip)
+
 ```blood
 namespace example
 
@@ -30,14 +32,12 @@ many bytes. A failed call clears it. Reuse the same instance across methods.
 | 8 | Tokenized read names |
 
 The size limit applies to individual decoded buffers. Models, tables and
-scratch space consume additional memory. The enclosing [CRAM reader](../cram/README.md)
+scratch space consume additional memory. The enclosing [CRAM reader](https://sstadick.github.io/bloodverse/packages/cram/index.html)
 verifies CRCs and handles raw and gzip blocks.
 
 `Decoder.decode` uses `Builtin`. It returns `Error.Unsupported` for bzip2
 (method 2), XZ (method 3) or bzip2 nested in an arithmetic stream. Use
 `Decoder.decode_with` with an `External` service to support those encodings.
-The [system provider](../cramextras/README.md) is optional.
+The [system provider](https://sstadick.github.io/bloodverse/packages/cramextras/index.html) is optional.
 
-[Independent checks](../../tests/codecs_check.py) generate compressed
-inputs with HTSCodecs. Use `make codec-example` and
-`python3 tests/codecs_check.py --library /path/to/libhtscodecs.so`.
+[Block tests](decode_tests.blood) · [Name decoding tests](names_tests.blood)

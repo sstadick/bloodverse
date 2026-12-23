@@ -68,7 +68,7 @@ the replay driver. To measure the single chromosome 1 interval, use
 `--data "$data/region.bed"`.
 
 If re-encoding or header changes produce different file hashes, start a
-[new measurement](README.md#perbase-thread-scaling). To test the same
+[new measurement](perbase.md#perbase-thread-scaling). To test the same
 logical records, ask the driver to require the original output digest,
 for example the `only-depth` checksum for the full chromosome.
 
@@ -89,6 +89,6 @@ python3 bench/scaling.py --command only-depth --input target/hg00157/chr20.bam \
   covers `chr1:[155850000,155950000)` from a separate local alignment
   with 195 reference sequences. That source is outside this repository.
   Subsetting HG00157 at these coordinates would produce a different workload.
-- For fully generated inputs, use the [depth](README.md#perbase-depth)
-  or [merge](README.md#perbase-merge-adjacent) benchmarks. They also
+- For fully generated inputs, use the [depth](perbase.md#perbase-depth)
+  or [merge](perbase.md#perbase-merge-adjacent) benchmarks. They also
   check that the programs produce identical results.

@@ -2,13 +2,15 @@
 
 Optional system decoders for bzip2 and XZ blocks inside CRAM. To keep
 an application entirely in Blood, use [cramcodecs](../cramcodecs/README.md)
-alone with `cramcodecs.Builtin`. Perbase and the CRAM example opt into
-this package so they can read files using older compression methods.
+alone with `cramcodecs.Builtin`. Use this package when the input
+contains blocks that require a system decoder.
 
 Add `Dep { name: "cramcodecs" }` and
 `Dep { name: "cramextras", allow_ffi: true }` to your package. Supply
 the native entry point and the implementation together at the application
 boundary.
+
+[API reference](https://sstadick.github.io/bloodverse/api.html#cramextras) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/cramextras.zip)
 
 ```blood
 namespace example

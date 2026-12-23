@@ -7,6 +7,7 @@ import posixpath
 import re
 import shutil
 import subprocess
+import sys
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -18,15 +19,28 @@ from results import build_tables
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "target/docs"
 SITE = "https://sstadick.github.io/bloodverse/"
-LIBS = ["bstr", "io", "tsv", "fastx", "deflate", "bgzf", "bitvec", "radix", "intervals", "coverage", "opts", "regions", "faidx", "seqair", "cramcodecs", "cramextras", "cram", "alignments", "pileup"]
-PAGES = {
-    "README.md": "Overview",
-    "bench/results/README.md": "Bench results",
-    **{f"packages/{lib}/README.md": lib for lib in LIBS},
-    "bins/perbase/README.md": "blood-perbase",
+sys.path.insert(0, str(ROOT / "tools"))
+from standalone import LIBRARIES as LIBS, archive
+
+PACKAGES = {f"packages/{lib}/README.md": lib for lib in LIBS}
+BINARIES = {}
+for manifest in sorted((ROOT / "bins").glob("*/package.blood")):
+    guide = manifest.with_name("README.md")
+    heading = guide.read_text().splitlines()[0]
+    if not heading.startswith("# "):
+        raise ValueError(f"missing program name in {guide}")
+    BINARIES[guide.relative_to(ROOT).as_posix()] = heading[2:]
+GUIDES = {
+    "docs/packages.md": "Use a package",
+    "examples/README.md": "Examples",
     "docs/development.md": "Development",
-    "bench/README.md": "Benchmarks",
-    "docs/roadmap.md": "Roadmap",
+    "bench/README.md": "Measurement methods",
+}
+PAGES = {
+    "README.md": "Bloodverse",
+    "bins/README.md": "Binaries",
+    "bench/results/README.md": "Benchmarks",
+    **PACKAGES, **BINARIES, **GUIDES,
 }
 PUBLIC = re.compile(r"pub (?:(?:linear|shareable|extern) )*(fn|struct|enum|const|trait|service|layer) ([\w.]+)")
 MD = MarkdownIt("commonmark", {"html": False}).enable("table")
@@ -113,6 +127,10 @@ def markdown(path, linked):
             if child.type != "link_open":
                 continue
             href = child.attrGet("href")
+            if href.startswith(SITE + "downloads/"):
+                lib = Path(href).stem
+                child.attrSet("download", f"{lib}.zip")
+                child.attrSet("aria-label", f"Download {lib} workspace (ZIP)")
             if href.startswith(SITE):
                 # Keep links from the GitHub README usable in the offline copy.
                 dest = href.removeprefix(SITE) or "index.html"
@@ -128,26 +146,72 @@ def markdown(path, linked):
             target = posixpath.relpath(output_name(dest), posixpath.dirname(output_name(path)) or ".")
             child.attrSet("href", target + ("#" + parsed.fragment if parsed.fragment else ""))
     html = MD.renderer.render(tokens, MD.options, {})
+    if path in PACKAGES:
+        html = html.replace('<p><a href="../../api.html#', '<p class="package-links"><a href="../../api.html#', 1)
     if report:
         # Keep headers visible while scrolling across the larger comparison tables.
         html = html.replace("<table", '<div class="report-table"><table').replace("</table>", "</table></div>")
     return title or path, html
 
 
+def catalog(body):
+    """Keep the GitHub introduction and catalog in sync with the landing page."""
+    intro, example = body.split('<h2 id="try-a-package">', 1)
+    example, packages = example.split('<h2 id="packages">', 1)
+    intro = intro.replace('<a href="index.html">Documentation</a>', '<a href="#packages">Browse packages ↓</a>')
+    intro = intro.replace("</a> ·", "</a>")
+    return f"""<div class="hero">
+<div>{intro}</div>
+<div class="quick"><h2 id="try-a-package">{example}</div>
+</div>
+<div class="catalog-head">
+<h2 id="packages">Packages <small id="package-count" aria-live="polite">{len(LIBS)}</small></h2>
+<input hidden id="package-filter" type="search" aria-label="Filter packages" placeholder="Filter packages">
+</div>
+{packages.split('</h2>', 1)[1].replace('<table>', '<table class="catalog">', 1)}"""
+
+
+def navigation(current, prefix):
+    section = current.split("/")[0]
+    if section in {"README.md", "packages"}:
+        section = "packages"
+    elif section in {"docs", "examples"}:
+        section = "docs"
+    tabs = [
+        ("packages", "Packages", "index.html#packages"),
+        ("api", "API", "api.html"),
+        ("bins", "Binaries", "bins/index.html"),
+        ("bench", "Benchmarks", "bench/results/index.html"),
+        ("docs", "Guides", "docs/packages.html"),
+    ]
+    links = []
+    for key, label, url in tabs:
+        active = ' aria-current="location"' if section == key else ""
+        links.append(f'<a href="{prefix}{url}"{active}>{label}</a>')
+    links.append('<a href="https://github.com/sstadick/bloodverse">GitHub ↗</a>')
+    sidebar = ""
+    if current != "README.md" and section in {"packages", "bins", "docs"}:
+        label, pages = {
+            "packages": ("Packages", PACKAGES),
+            "bins": ("Binaries", BINARIES),
+            "docs": ("Guides", GUIDES),
+        }[section]
+        items = []
+        for path, name in pages.items():
+            active = ' aria-current="page"' if current == path else ""
+            items.append(f'<a href="{prefix}{output_name(path)}"{active}>{esc(name)}</a>')
+        sidebar = f'<aside><nav aria-label="{label}"><h2>{label}</h2>{"".join(items)}</nav></aside>'
+    return "".join(links), sidebar
+
+
 def page(name, title, body, current, count):
     prefix = "../" * name.count("/")
-    nav = []
-    for path, label in PAGES.items():
-        if label in ("bstr", "blood-perbase", "Development"):
-            group = {"bstr": "Libraries", "blood-perbase": "Commands", "Development": "Project"}[label]
-            nav.append(f'<h2>{group}</h2>')
-        active = ' aria-current="page"' if current == path else ""
-        nav.append(f'<a href="{prefix}{output_name(path)}"{active}>{esc(label)}</a>')
-        if label == "Bench results":
-            nav.append('<a href="https://github.com/sstadick/bloodverse">GitHub ↗</a>')
-        if label == "Overview":
-            active = ' aria-current="page"' if current == "api" else ""
-            nav.append(f'<a href="{prefix}api.html"{active}>API reference <small>{count}</small></a>')
+    nav, sidebar = navigation(current, prefix)
+    if current == "README.md":
+        body = catalog(body)
+        page_title = "Bloodverse · Standalone packages for Blood"
+    else:
+        page_title = title + " · Bloodverse"
     out = OUT / name
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(f"""<!doctype html>
@@ -155,30 +219,43 @@ def page(name, title, body, current, count):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{esc(title)} · Bloodverse</title>
+<title>{esc(page_title)}</title>
+<meta name="description" content="{esc(title)} · Blood libraries, examples, API documentation and benchmarks.">
 <link rel="icon" type="image/svg+xml" href="{prefix}icon.svg">
 <link rel="stylesheet" href="{prefix}site.css">
+<script>try {{ if (localStorage.getItem("bloodverse-theme") === "light") document.documentElement.dataset.theme = "light" }} catch {{}}</script>
 <script defer src="{prefix}index.js"></script>
 <script defer src="{prefix}site.js"></script>
 </head>
 <body data-root="{prefix}" data-page="{esc(current)}">
 <a class="skip" href="#content">Skip to content</a>
-<aside>
-<a class="brand" href="{prefix}index.html"><img src="{prefix}icon.svg" width="28" height="30" alt="">Bloodverse</a>
-<button id="menu" aria-expanded="false" aria-controls="nav">Menu</button>
-<nav id="nav">{''.join(nav)}</nav>
-<footer>Blood 0.0.19 · MIT</footer>
-</aside>
-<div class="pane">
 <header>
+<div class="bar">
+<a class="brand" href="{prefix}index.html"><img src="{prefix}icon.svg" width="20" height="24" alt="">Bloodverse</a>
+<button id="menu" aria-expanded="false" aria-controls="nav">Menu</button>
+<nav id="nav" aria-label="Main">{nav}</nav>
 <div class="search">
-<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m16 16 6 6"/></svg>
-<input id="query" type="search" aria-label="Search API" placeholder="Search the API" autocomplete="off" aria-controls="results">
+<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m16 16 6 6"/></svg>
+<input id="query" type="search" aria-label="Search API" placeholder="Search API" autocomplete="off" aria-controls="results">
 <kbd>/</kbd><div id="results" hidden></div>
 </div>
+<button id="theme" aria-label="Toggle light mode" aria-pressed="false" title="Toggle light mode">
+<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7">
+<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>
+</button>
+</div>
 </header>
+<div class="layout">
+{sidebar}
 <main id="content">{body}</main>
 </div>
+<footer>
+<a href="{prefix}docs/packages.html">Use a package</a>
+<a href="{prefix}examples/index.html">Examples</a>
+<a href="{prefix}docs/development.html">Development</a>
+<a href="{prefix}api.html">{count} API entries</a>
+<span>Blood 0.0.19 · <a href="{prefix}LICENSE.html">MIT</a></span>
+</footer>
 </body>
 </html>
 """)
@@ -231,6 +308,16 @@ def verify_links(files):
             parser.feed((OUT / name).read_text())
             parser.close()
             pages[name] = parser
+    for directory, entries in (("index.html", PACKAGES), ("bins/index.html", BINARIES)):
+        base = posixpath.dirname(directory) or "."
+        for path in entries:
+            link = posixpath.relpath(output_name(path), base)
+            if link not in pages[directory].links:
+                raise ValueError(f"missing catalog entry for {path} in {directory}")
+    for lib in LIBS:
+        page_info = pages[f"packages/{lib}/index.html"]
+        if f"../../downloads/{lib}.zip" not in page_info.links:
+            raise ValueError(f"missing workspace link in the {lib} guide")
     for name, page_info in pages.items():
         for href in page_info.links:
             parsed = urlsplit(href)
@@ -248,8 +335,7 @@ def benchmark_view(linked):
     groups, reports = {}, {}
     for table in tables:
         label, key = esc(table["label"]), esc(table["key"])
-        group = ("Byte strings" if label.startswith("bstr") else
-                 "Perbase" if label.startswith("Perbase") else "Other libraries")
+        group = table["category"]
         groups.setdefault(group, []).append(f'<option id="{key}" value="{key}">{label}</option>')
         path = "bench/results/" + table["report"]
         target = posixpath.relpath("bench/results/index.html", posixpath.dirname(path))
@@ -267,15 +353,23 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     entries = list(api_entries())
     if {r["package"] for r in entries} != set(LIBS):
-        raise ValueError("update the documentation navigation for the library set")
+        raise ValueError("each package needs a manifest and documented public API")
     keys = {r["key"] for r in entries}
     if len(keys) != len(entries):
         raise ValueError("duplicate public API name")
-    assets = {"site.js", "site.css", "results.js", "icon.svg"}
+    assets = {"site.js", "site.css", "results.js", "icon.svg",
+              "fonts/anton.woff2", "fonts/openmono.woff2",
+              "fonts/anton-OFL.txt", "fonts/openmono-OFL.txt"}
+    (OUT / "fonts").mkdir(exist_ok=True)
     for asset in assets:
         shutil.copyfile(ROOT / "docs" / asset, OUT / asset)
+    (OUT / "downloads").mkdir(exist_ok=True)
+    for lib in LIBS:
+        dest = f"downloads/{lib}.zip"
+        archive(lib, OUT / dest)
+        assets.add(dest)
     (OUT / "index.js").write_text("window.entries = " + json.dumps(entries) + ";\n")
-    linked = set(PAGES)
+    linked = set(PAGES) | {"LICENSE", "NOTICE"}
     interactive, reports = benchmark_view(linked)
     page("api.html", "API reference", api_page(entries, linked), "api", len(entries))
     done = set()
@@ -294,8 +388,6 @@ def main():
             if dest in reports:
                 links = '<div class="explore"><strong>Explore</strong>' + "".join(reports[dest]) + "</div>"
                 body = body.replace("</h1>", "</h1>" + links, 1)
-            if PAGES.get(src) in LIBS:
-                body = f'<a class="guide" href="../../api.html#{PAGES[src]}">API reference ↗</a>' + body
         else:
             title = src
             lines = (ROOT / src).read_text().splitlines()
@@ -303,7 +395,9 @@ def main():
             body = f'<h1 class="filename">{esc(src)}</h1><pre class="source"><code>{code}</code></pre>'
         page(dest, title, body, src, len(entries))
     verify_links({output_name(src) for src in done} | assets | {"api.html", "index.js"})
-    print(f"{len(entries)} declarations, {len(done)} linked guides and files in {OUT / 'index.html'}")
+    programs = "binary" if len(BINARIES) == 1 else "binaries"
+    print(f"{len(LIBS)} packages, {len(BINARIES)} {programs}, {len(entries)} declarations, "
+          f"{len(done)} linked guides and files in {OUT / 'index.html'}")
 
 
 if __name__ == "__main__":

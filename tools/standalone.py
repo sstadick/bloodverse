@@ -2,16 +2,31 @@
 """Create a small Blood workspace with a runnable example and its local dependencies."""
 
 import argparse
+from functools import cache
 import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ROOT / "packages"
 LIBRARIES = sorted(p.parent.name for p in PACKAGES.glob("*/package.blood"))
+BAM_EXAMPLES = {"alignments", "pileup", "seqair"}
+
+
+@cache
+def package_info(name):
+    if name not in LIBRARIES:
+        raise ValueError(f"unknown local library {name}")
+    info = json.loads(subprocess.check_output(["blood", "pkg", "info", name, "--json"], cwd=ROOT))
+    source = info["source"]
+    if source["kind"] != "workspace" or source["path"] != f"packages/{name}" or info["name"] != name:
+        raise ValueError(f"expected the workspace copy of {name}")
+    return info
 
 
 def resolve(names):
@@ -22,12 +37,7 @@ def resolve(names):
         name = todo.pop()
         if name in packages:
             continue
-        if name not in LIBRARIES:
-            raise ValueError(f"unknown local library {name}")
-        info = json.loads(subprocess.check_output(["blood", "pkg", "info", name, "--json"], cwd=ROOT))
-        source = info["source"]
-        if source["kind"] != "workspace" or source["path"] != f"packages/{name}" or info["name"] != name:
-            raise ValueError(f"expected the workspace copy of {name}")
+        info = package_info(name)
         packages[name] = info
         todo.extend(info["deps"])
     return dict(sorted(packages.items()))
@@ -55,7 +65,7 @@ def manifest(packages):
 
 def run_example(library):
     command = "blood run --release example.main"
-    if library in {"alignments", "pileup", "seqair"}:
+    if library in BAM_EXAMPLES:
         return command + " < reads.bam"
     if library == "bgzf":
         return command + " < data.bgz | wc -c"
@@ -64,34 +74,38 @@ def run_example(library):
     return f"printf '{inputs[library]}' | {command}" if library in inputs else command
 
 
-def write_guides(root, library, packages, version):
+def example_input(root, library):
+    """Supply tiny synthetic inputs for examples that consume binary streams."""
+    if library not in BAM_EXAMPLES and library != "bgzf":
+        return None
+    sys.path.insert(0, str(ROOT / "tests"))
+    try:
+        from bam_fixture import bam, sample
+        from bgzf_fixture import encode
+    finally:
+        sys.path.pop(0)
+    if library == "bgzf":
+        name, data = "data.bgz", encode(b"one\ntwo\n")
+    else:
+        name, data = "reads.bam", bam(sample())[0]
+    (root / name).write_bytes(data)
+    return name
+
+
+def write_guide(root, library, packages, version):
     command = run_example(library)
-    lines = [f"# {library} example", "", f"Open [app/main.blood](app/main.blood) and run it with Blood {version}."]
-    if "< " in command:
-        lines.extend(["", "Supply your own input file for the first command."])
+    lines = [f"# {library} example", "",
+             f"This workspace includes [{library}](packages/{library}/README.md) and its dependencies.",
+             f"With Blood {version}, run the following from this directory."]
+    if name := example_input(root, library):
+        lines.extend(["", f"The example uses a small synthetic input in `{name}`."])
     lines += ["", "```sh", command, "blood test --release", "```", "",
-              "## Use a library", "",
-              "The [application manifest](app/package.blood) already names the local",
-              "libraries below. Edit their code here to try changes. Paths marked",
-              "Bloodverse in the guides refer to files in the original repository.", ""]
+              "Edit [app/main.blood](app/main.blood) to try the API. The",
+              "[application manifest](app/package.blood) lists the dependencies",
+              "and capabilities. All package sources are local.", "", "## Packages", ""]
     for name in packages:
         lines.append(f"- [{name}](packages/{name}/README.md) · [License](packages/{name}/LICENSE)")
     (root / "README.md").write_text("\n".join(lines) + "\n")
-
-    for name in packages:
-        guide = root / "packages" / name / "README.md"
-
-        def local_link(match):
-            label, path = match.groups()
-            target = (guide.parent / path.split("#")[0]).resolve()
-            if target.is_file():
-                return match[0]
-            source = target.relative_to(root.resolve())
-            return f"{label} (Bloodverse `{source}`)"
-
-        # Preserve links inside the copied project. External web links and
-        # library sources remain unchanged.
-        guide.write_text(re.sub(r"\[([^\[\]]+)\]\((\.\./[^)]+)\)", local_link, guide.read_text()))
 
 
 def create(library, destination, extra=()):
@@ -119,9 +133,22 @@ def create(library, destination, extra=()):
         for name in packages:
             shutil.copytree(PACKAGES / name, root / "packages" / name,
                             ignore=shutil.ignore_patterns(".blood", "target", "__pycache__", ".git"))
-        write_guides(root, library, packages, version[1])
+        write_guide(root, library, packages, version[1])
         root.rename(destination)
     return list(packages)
+
+
+def archive(library, destination):
+    """Pack the same example as the CLI with stable paths, timestamps and permissions."""
+    with tempfile.TemporaryDirectory(prefix="bloodverse-") as tmp:
+        root = Path(tmp) / f"{library}-example"
+        create(library, root)
+        with ZipFile(destination, "w") as out:
+            for path in sorted(root.rglob("*")):
+                if path.is_file():
+                    info = ZipInfo(path.relative_to(tmp).as_posix())
+                    info.external_attr = 0o100644 << 16
+                    out.writestr(info, path.read_bytes(), compress_type=ZIP_DEFLATED)
 
 
 def main():

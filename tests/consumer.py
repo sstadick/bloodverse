@@ -1,10 +1,13 @@
 """Build the documented examples from fresh workspaces using only the requested packages."""
 
+import argparse
+from functools import partial
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from zipfile import ZipFile
 
 from bam_fixture import bam, sample
 from bgzf_fixture import encode
@@ -15,11 +18,17 @@ GENERATOR = ROOT / "tools" / "standalone.py"
 checked = set()
 
 
-def check(names, data, expected):
+def check_program(names, data, expected, *, archives):
     name = names[-1]
     with tempfile.TemporaryDirectory(prefix="bloodverse-example-") as tmp:
-        root = Path(tmp) / "fresh workspace"
-        subprocess.run([sys.executable, GENERATOR, name, root], cwd=tmp, check=True, stdout=subprocess.PIPE)
+        if archives:
+            root = Path(tmp) / f"{name}-example"
+            with ZipFile(archives / f"{name}.zip") as archive:
+                assert all(path.startswith(root.name + "/") for path in archive.namelist())
+                archive.extractall(tmp)
+        else:
+            root = Path(tmp) / "fresh workspace"
+            subprocess.run([sys.executable, GENERATOR, name, root], cwd=tmp, check=True, stdout=subprocess.PIPE)
         copied = {p.name for p in (root / "packages").iterdir()}
         assert set(names) == copied, (name, names, copied)
         checked.add(name)
@@ -39,12 +48,20 @@ def check(names, data, expected):
         binary = root / "example"
         subprocess.run(["blood", "build", "example.main", "-o", binary], check=True, cwd=root)
         output = subprocess.check_output([binary], input=data, cwd=root, timeout=20)
+        if name in {"alignments", "pileup", "seqair"}:
+            assert (root / "reads.bam").read_bytes() == bam(sample())[0]
+        if name == "bgzf":
+            assert subprocess.check_output([binary], input=(root / "data.bgz").read_bytes(), timeout=20) == b"one\ntwo\n"
         if output != expected:
             raise AssertionError(f"{names[-1]} example returned {output!r}")
         print(f"{names[-1]} README built and ran with {', '.join(names)}")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archives", type=Path, help="test published ZIPs instead of generating new workspaces")
+    args = parser.parse_args()
+    check = partial(check_program, archives=args.archives)
     check(["bstr"], b"", b"")
     check(["bstr", "io"], b"one\r\n\nzero\x00\xff\nend", b"one\n\nzero\x00\xff\nend\n")
     check(["bitvec"], b"", b"")

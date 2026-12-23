@@ -5,6 +5,8 @@ stores depth differences at endpoints and visits maximal equal-depth
 runs, including uncovered positions. It depends only on
 [`bitvec`](../bitvec/README.md).
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#coverage) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/coverage.zip)
+
 ```blood
 namespace example
 
@@ -33,28 +35,17 @@ pub fn main() {
 - `reset(length)` reuses buffers across calls. Keep one counter per
   worker. The counter retains peak capacity in each layout until dropped.
 
-For up to 1,048,576 positions the first nonempty span allocates a flat
-array of signed 16-bit differences. A byte marks each group of
-64 positions. A SIMD comparison finds up to 32 marked groups at a time.
-Within a group, four vector loads locate nonzero differences. Both arrays
-are padded with zeroes. Reset clears only those
-groups when fewer than one in five were marked.
+## Memory usage
 
-Only endpoint differences use the smaller representation. The running
-depth remains a signed 64-bit count. When a change leaves the range
-−32,767 through 32,767, the slot holds a marker and an auxiliary map
-tracks the full signed difference until reset. It can still cancel to
-zero. A million positions use about 1.93 MiB for the array and flags,
-plus any map entries. See the [comparison of six layouts and writers](../../bench/results/2026-12-23/scaling/counters/README.md).
+For axes up to 1,048,576 positions, memory grows with the length of the
+axis. A million positions use about 1.93 MiB for differences and flags.
+Large changes at a single endpoint can require additional storage. The
+depth returned to the callback retains its full range.
 
-For longer axes the counter uses pages of 8,192 differences, each with a
-`bitvec` bitmap. Only pages containing endpoints are needed, even for a span
-crossing millions of positions. The page directory takes about 4 bytes
-per 8,192 positions. The [benchmark guide](../../bench/README.md#interval-coverage)
-explains how to compare workloads.
+For longer axes, the counter allocates pages of 8,192 positions only
+where endpoints occur. A long interval can span many empty pages at
+no additional cost beyond the page directory. The directory uses about
+four bytes per 8,192 positions.
 
 The [tests](counter_tests.blood) compare with a dense model and check
-allocation-free reuse on a billion positions. [Comparisons](../../bench/coverage/main.blood)
-time reset, counting and traversal together. For millions of short,
-densely packed intervals a flat array can be faster. The paged layout
-keeps sparse workloads small and avoids a full scan of the axis.
+allocation-free reuse on a billion positions.

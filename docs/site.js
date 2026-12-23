@@ -80,3 +80,61 @@ document.addEventListener("keydown", event => {
 menu.addEventListener("click", () => {
   menu.setAttribute("aria-expanded", String(menu.getAttribute("aria-expanded") !== "true"));
 });
+
+const theme = document.querySelector("#theme");
+const lightMode = () => document.documentElement.dataset.theme === "light";
+theme.setAttribute("aria-pressed", String(lightMode()));
+theme.addEventListener("click", () => {
+  const selected = lightMode() ? "dark" : "light";
+  document.documentElement.dataset.theme = selected;
+  theme.setAttribute("aria-pressed", String(lightMode()));
+  try { localStorage.setItem("bloodverse-theme", selected); } catch {}
+});
+
+const catalogueFilter = document.querySelector("#package-filter");
+if (catalogueFilter) {
+  const rows = [...document.querySelectorAll(".catalog tbody tr")];
+  const names = rows.map(row => [row, (row.cells[0].textContent + " " + row.cells[1].textContent).toLowerCase()]);
+  const count = document.querySelector("#package-count");
+  const message = document.createElement("p");
+  message.textContent = "No packages match this filter.";
+  message.hidden = true;
+  count.closest(".catalog-head").nextElementSibling.after(message);
+  const filter = () => {
+    const term = catalogueFilter.value.trim().toLowerCase();
+    let n = 0;
+    for (const [row, text] of names) {
+      row.hidden = !text.includes(term);
+      if (!row.hidden) n++;
+    }
+    count.textContent = String(n);
+    message.hidden = n > 0;
+  };
+  catalogueFilter.hidden = false;
+  catalogueFilter.addEventListener("input", filter);
+  window.addEventListener("pageshow", filter);
+}
+
+document.querySelector("#nav").addEventListener("click", () => menu.setAttribute("aria-expanded", "false"));
+document.addEventListener("click", event => {
+  if (!event.target.closest("#menu, #nav")) menu.setAttribute("aria-expanded", "false");
+});
+
+if (navigator.clipboard) {
+  for (const snippet of document.querySelectorAll(".quick pre code")) {
+    const button = document.createElement("button");
+    button.className = "copy";
+    button.textContent = "copy";
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(snippet.textContent);
+        button.textContent = "copied";
+      } catch {
+        window.getSelection().selectAllChildren(snippet);
+        button.textContent = "selected";
+      }
+      setTimeout(() => { button.textContent = "copy"; }, 1800);
+    });
+    snippet.parentElement.append(button);
+  }
+}

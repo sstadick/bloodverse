@@ -55,8 +55,7 @@ def byte_peers(variants=False, records=False):
     elif variants:
         engines = ["Blood", "Before", "Dispatch", "Sets", "Patterns", "Transforms"]
         table = group("variants", "bstr · Saved Blood builds", "ns", engines,
-                      "Successive builds of Bloodverse. Dispatch, Sets, Patterns and Transforms include the changes "
-                      "from each earlier build. Blood adds the latest byte and set searches.")
+                      "Six saved builds on the same substring, byte and byte-set workloads.")
     else:
         engines = ["Blood", "Jai", "Goose", "Mojo", "Rust"]
         table = group("peers", "bstr · Five implementations", "ns", engines,
@@ -121,8 +120,7 @@ def native(key, file, label, baseline, description):
 
 def coverage():
     table = group("coverage", "Coverage · Endpoint counters", "ms", ["coverage", "Earlier", "Flat", "Bitset"],
-                  "Median cost of reset, counting and traversal. Earlier used one bit per position on "
-                  "the smaller axis. The current counter marks groups of 64 positions.")
+                  "Median cost of resetting a counter, adding the intervals and traversing the resulting runs.")
     before = DEPTH / "coverage-earlier.tsv"
     table["sources"] = [before.relative_to(RESULTS).as_posix()]
     with before.open(newline="") as f:
@@ -179,7 +177,7 @@ def depth():
     engines = ["Blood", "Goose", "Rust"]
     tables = {
         fmt: group(fmt, f"Perbase · {fmt.upper()} depth", "ms", engines,
-                   "Earlier build on small fixtures. Five runs to the null device. Peak RSS comes from a separate run.")
+                   "Small fixtures. Five runs to the null device. Peak RSS comes from a separate run.")
         for fmt in ("bam", "cram")
     }
     for filename in ("only-depth", "base-depth", "mates", "tiny", "cram-only-depth", "cram-base-depth"):
@@ -246,11 +244,8 @@ def thread_group(folder, key, title, description, cases=THREAD_CASES):
 
 def comparison(folder):
     """Compare successive Blood builds after checking the input, options and result."""
-    table = group("changes", "Perbase · Before and after", "s", ["Blood", "Earlier", "Queues", "Decimal", "Readers"],
-                  "Chromosome 20 with identical workloads. Earlier is the original measurement. "
-                  "Queues adds ordered buffer reuse, overlap masking and batched TSV parsing. "
-                  "Decimal adds compact counters and decimal I/O. Readers changes the BAM input path. "
-                  "Blood includes the latest TSV and equality changes.")
+    table = group("changes", "Perbase · Saved builds", "s", ["Blood", "Earlier", "Queues", "Decimal", "Readers"],
+                  "Chromosome 20 on five saved builds with matching inputs, options and outputs.")
 
     def identity(path):
         return workload(json.loads(path.read_text()), "Blood")
@@ -295,8 +290,8 @@ def scaling():
     yield thread_group(folder / "matched", "matched", "Blood and Zig · matched CPUs",
                        "Chromosome 20 and its depth TSV. The first N logical CPUs are available to each program, "
                        "including helpers. The 16 CPU mask covers all 16 physical cores.")
-    yield thread_group(folder / "rivals", "rivals", "Blood and Zig · before byte interning",
-                       "Earlier build on chromosome 20, before formatting pairs of decimal fields and interning read names. The first N logical CPUs are available to each program, "
+    yield thread_group(folder / "rivals", "rivals", "Blood and Zig · archived CPU limits",
+                       "Chromosome 20. The first N logical CPUs are available to each program, "
                        "including helpers. The 16 CPU mask covers all 16 physical cores.")
     yield thread_group(folder / "genome", "genome", "Whole genome",
                        "Complete HG00157 BAM at 1, 16 and 32 threads. The driver verified one full TSV per build "
@@ -338,8 +333,7 @@ def scaling():
                        ("only", "fast", "pairs", "base", "mates"))
     yield thread_group(folder / "copy", "copy", "Merge controls",
                        "Five runs on the 20.7M-row TSV per configuration. Clean rebuilds the same sources. "
-                       "Bstr, TwoWrites and Mapped change only one operation in that build. "
-                       "Earlier predates the latest TSV and equality changes.", ("serial", "merge"))
+                       "Bstr, TwoWrites and Mapped change only one operation in that build.", ("serial", "merge"))
     yield thread_group(folder / "compiler", "compiler", "Compiler settings",
                        "Same sources in an existing or empty compiler database, with default CPU, native CPU or "
                        "thin LTO. The 10 Mb BAM and full merge TSV are pinned to N CPUs.",
@@ -377,19 +371,19 @@ def levels():
 
 
 def build_tables(linked):
-    tables = [
-        byte_peers(),
+    packages = [
         native("bstr", "paired.tsv", "bstr · Standard library", "std",
                "Median time per operation on identical inputs. The comparison uses Blood’s own standard library."),
-        rebar(), byte_peers(records=True), byte_peers(variants=True),
-        *scaling(), levels(),
-        *depth(), merge(), stages(), writer(),
+        byte_peers(), rebar(), byte_peers(records=True), byte_peers(variants=True),
         native("bitvec", "bitvec.tsv", "Bit vectors", "std.BitSet",
                "Compare population counts, index sums and data-dependent reads at four spacings."),
         native("intervals", "intervals.tsv", "Interval sorting and lookup", "Baseline",
                "The baseline depends on the operation. Building includes sorting. Lookup uses a prebuilt index."),
-        coverage(),
+        coverage(), writer(),
     ]
+    binaries = [*scaling(), levels(), *depth(), merge(), stages()]
+    tables = [dict(table, category=label) for label, rows in
+              (("Packages", packages), ("Binaries", binaries)) for table in rows]
     for table in tables:
         display_names = {"R7": "Rust R7", "G3": "Goose G3", "ZigSafe": "Zig Safe", "IITree": "Goose Tree"}
         table["engines"] = [display_names.get(name, name) for name in table["engines"]]

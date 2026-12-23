@@ -1,11 +1,12 @@
 # io
 
 Blocking, buffered, binary-safe input and output. Depends only on
-[`bstr`](../bstr/README.md). A complete [line filter](../../examples/lines/main.blood)
-demonstrates the lifetime and error handling of both handles.
+[`bstr`](../bstr/README.md).
 
 This example echoes records, including non-UTF-8 bytes, with one LF
 after each. An incomplete final line is still a record.
+
+[API reference](https://sstadick.github.io/bloodverse/api.html#io) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/io.zip)
 
 ```blood
 namespace example
@@ -56,14 +57,13 @@ caller requires a hard memory bound. `r.close()?` reports close errors.
 `io.BufRead` has two operations for parsers. `unread()` borrows the
 available bytes and `advance(n)` consumes up to that many bytes. Neither
 performs I/O. The caller supplies a separate refill operation that can
-report the errors of the underlying source. Both `io.Reader` and
-[`bgzf.Reader`](../bgzf/README.md) implement this interface. See
-[`tsv.Reader.next_with`](../tsv/reader.blood) for an example.
+report the errors of the underlying source. For `io.Reader`, use
+`{ mut source, n => let _ = source.peek(n)? }`. The callback should leave
+at least `n` bytes available unless the stream reaches EOF.
 
 Use `io.until_len` to request a delimited prefix without advancing a
 buffered source. `io.skip_with` skips bytes across refills. Both take
-the same callback as `tsv.Reader.next_with`. [Region parsing](../regions/regions.blood)
-uses these operations on plain and BGZF input.
+the same refill callback.
 
 ## Output
 
@@ -97,8 +97,7 @@ whose capacity changed, and any that arrive when the cache is full.
 
 The limit applies to idle buffers. A separate bounded channel can limit
 queued work. Resetting the length leaves the old bytes in the allocation.
-See [ordered Perbase output](../../bins/perbase/parallel.blood) for a
-producer and consumer sharing a pool.
+The [pool tests](pool_tests.blood) show how to return buffers for reuse.
 
 ## Positioning
 

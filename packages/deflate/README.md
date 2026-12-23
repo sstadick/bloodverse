@@ -5,6 +5,8 @@ uses Blood's compression and checksum kernels, with reusable scratch space,
 a stored fallback, an encoded size bound and strict raw-stream consumption
 checks. No external dependencies.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#deflate) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/deflate.zip)
+
 ```blood
 namespace example
 
@@ -37,6 +39,6 @@ pub fn main() -> u8 {
 - `crc32(previous, bytes)` starts at zero. `adler32(previous, bytes)`
   starts at one. Supply the previous return value to update a checksum.
 - Each compressor or decompressor has independent mutable state. Use one
-  per worker. For seekable block streams see [`bgzf`](../bgzf/README.md).
+  per worker. For seekable block streams see [`bgzf`](https://sstadick.github.io/bloodverse/packages/bgzf/index.html).
 
 Run `blood test --release packages/deflate` for the codec tests.

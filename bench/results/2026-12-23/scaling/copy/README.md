@@ -76,7 +76,7 @@ Median user plus system time summed across all threads.
 ## Repeat the experiment
 
 Build the standard binary and the four isolated controls as described in
-the [benchmark guide](../../../../README.md#merge-controls). Replaying the
+the [benchmark guide](../../../../perbase.md#merge-controls). Replaying the
 files below preserves the CPU limits and expected output. The Earlier
 binary is optional.
 

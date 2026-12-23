@@ -5,6 +5,8 @@ scalars and invalid UTF-8. The package has no external dependencies and asks
 for no host capabilities. It works directly on Blood's `[u8]`. Strings,
 fixed arrays, `Vec<u8>` and `std.bytes.Bytes` can all be passed as inputs.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#bstr) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/bstr.zip)
+
 ```blood
 namespace example
 
@@ -22,9 +24,6 @@ pub fn main() {
     }
 }
 ```
-
-[Use this package](../../README.md#use-a-library) · [Runnable example](../../examples/bytes/main.blood)
-· [Test and benchmark](../../bench/README.md)
 
 ## Choosing an operation
 
@@ -131,54 +130,22 @@ arbitrary separators.
   Owned byte transforms produce `std.bytes.Bytes`. `_into` appends to a
   separate buffer. `make_ascii_*` and `reverse_*` require writable slices.
 
-## Performance
+## Reuse and allocation
 
-A byte scan uses word probes for short inputs and bounded SIMD loads on longer
-ones. For widths from 16 through 31, two 16-byte loads cover the slice.
-A single mask includes a bit at the slice length to mark a miss. Line cursors, whitespace fields and forward single-byte splits
-retain a 64-bit delimiter mask across calls. Field scans check possible
-Unicode whitespace lead bytes with the scalar decoder.
+For one search, call `find` or `rfind`. If the pattern stays fixed across
+records, prepare a finder once and keep the pattern alive.
 
-Equality checks length first. It uses `std.bytes.eq` for up to 64 bytes.
-For longer inputs it checks the first and last 32 bytes before comparing
-up to four vectors at a time. The final comparison may overlap bytes
-already checked. A difference near either end of a large slice can
-therefore skip the scan through the middle.
+```blood
+let error = bstr.finder("ERROR")
+let records = bstr.lines("INFO ready\nERROR retry\n")
+while records.next() is .Some(line) {
+    if error.find(line) == 0 { assert bstr.ends_with_str(line, "retry") }
+}
+```
 
-Substring search checks nearby matches before ranking probe bytes.
-It checks the first possible alignment in the search direction before
-setting up a vector scan. The one-byte loops sit outside the main
-substring path. For patterns of two through four bytes, SIMD compares
-all bytes at once. Longer
-patterns use two probes, verify surviving candidates in order, and switch
-to Two-Way search if false matches get too frequent. A missing byte in a
-compact alphabet filter can rule out an entire window on long patterns.
-The final SIMD load may overlap positions already known to have missed.
-Every load stays inside the supplied slice.
-
-Short sets use direct comparisons, word probes or a pair of 16-byte SIMD
-loads. Large sets use a pair of SIMD lookup
-tables or Blood's nibble tables on eligible forward scans. The decimal
-parser handles one- and two-digit values directly. A full eight-byte field
-fits in one word. Other widths use groups of four digits and a bytewise
-finish that also locates malformed input. The decimal writer uses a
-table of digit pairs for up to 16 digits. For wider values, Blood’s
-`Bytes.push_u64` won the [width comparison](../../bench/README.md#blood-versus-the-standard-library)
-against the all-width pair implementation on the test machine.
-
-On longer inputs, single-byte substitution and ASCII case conversion write
-directly into spare capacity. For a one-byte pattern and a short replacement
-of a different width, counting matches first sizes the output. Sparse matches
-use bulk copies. Dense matches use bounded vector copies for short runs.
-Escaping validates long inputs before skipping non-ASCII text in bulk.
-Lossy repair tracks bytes with the high bit set in 32-byte windows, then
-decodes each candidate in order. An incomplete sequence at the end of a
-window can continue into the next one.
-
-See the [benchmarks](../../bench/README.md) for workloads and comparisons.
-
-The test suite enforces zero heap allocations and zero implicit buffer copies
-in a loop combining lines, UTF-8 checks, prepared search, splitting and trimming.
-Owned results and growing a user buffer naturally allocate.
+Use the borrowed slices from cursors while the input is live. For owned
+output, reuse a `std.bytes.Bytes` buffer across calls to the `_into`
+functions. Clear it before each call when you want to replace its contents.
+The buffer can allocate when an append exceeds its capacity.
 
 See [NOTICE](NOTICE) and [LICENSE](LICENSE) for attribution.

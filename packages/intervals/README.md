@@ -4,6 +4,8 @@ Sort, merge and query half-open intervals. Assign each reference a numeric
 ID and use the optional tag to look up an application record. The package
 needs no I/O capabilities or other libraries.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#intervals) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/intervals.zip)
+
 ```blood
 namespace example
 
@@ -31,10 +33,8 @@ empty intervals contain no positions.
 - `coalesce(mut rows)` sorts a `Vec<Interval>`, drops empty rows and
   unions touching or overlapping intervals, keeping the first sorted tag.
 - `Index.build(move rows)` consumes the vector and indexes all nonempty
-  spans. `items()` borrows them in sorted order. Like the block lookup in
-  [goose-bio](https://github.com/sstadick/goose-bio), a binary max tree
-  skips whole groups even if one early interval extends over many later
-  rows. Each leaf covers 32 records.
+  spans. `items()` borrows them in sorted order. A binary max tree skips
+  groups of 32 records whose ends precede the query.
 - `find(sequence, begin, end)` borrows the index. Call `next()` for matches
   in sorted order. A cursor uses constant space and no heap allocation.
 
@@ -48,9 +48,7 @@ empty intervals contain no positions.
   increase the match count and contribute their shared positions once.
 
 For example, with spans `[0,4)`, `[2,6)` and `[9,15)`, querying `[3,10)`
-matches three intervals and covers four bases. The
-[BED benchmark](../../bench/bedcov/main.blood) uses the same query
-against both indexes.
+matches three intervals and covers four bases.
 
 ## Repeated coverage queries
 
@@ -86,5 +84,3 @@ block index on dense, sparse and duplicate inputs.
 
 The [tests](interval_tests.blood) compare queries with a linear scan,
 including long spans, tied coordinates, empty queries and multiple axes.
-[Measurements](../../bench/README.md#intervals-and-sorting) include the
-cost of building the index separately from querying it.

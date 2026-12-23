@@ -3,7 +3,7 @@
 The first table gives median wall seconds over three runs. Each row uses
 the same input, thread budget and expected output across programs. Lower times and
 smaller memory figures are better. See the [driver](../../../../scaling.py)
-and [method](../../../../README.md#perbase-thread-scaling).
+and [method](../../../../perbase.md#perbase-thread-scaling).
 
 - The machine has a Ryzen 9 3950X with 16 physical cores, 32 logical
   CPUs and 62 GiB of memory. All runs allowed CPUs 0 through 31.

@@ -8,6 +8,8 @@ Auxiliary tags stay with the original reader.
 This example takes a BAM on standard input, keeps mapped records from
 the first reference and prints the number of covered positions.
 
+[API reference](https://sstadick.github.io/bloodverse/api.html#pileup) · [Manifest](package.blood) · [Download workspace](https://sstadick.github.io/bloodverse/downloads/pileup.zip)
+
 ```blood
 namespace example
 
@@ -79,8 +81,7 @@ The second threshold above is the minimum base quality. Input ambiguity
 codes and low-quality bases count as N. The constructor sets the depth
 limit and the same logical payload cap as `Store`. Reset the counter
 between regions and after an error. The [comparison tests](counter_tests.blood)
-check the streaming totals against column traversal. See
-[Perbase's counting loop](../../bins/perbase/stream.blood) for an application.
+check the streaming totals against column traversal.
 
 ## Summing selected reads
 
@@ -118,33 +119,13 @@ a single store, including records crossing several boundaries.
 ## Optional depth limit
 
 By default all retained records participate. Call `s.admit(limit)` after
-loading a region to apply the same read admission rule as Perbase.
+loading a region to limit the number of overlapping reads retained for counting.
 An alignment ending at the current start still occupies a slot. The first
 read at a new start can bypass the limit, except at the initial cursor
 on reference zero at position zero. Consequently a column may contain
 more entries than the limit. Applying a larger limit again can restore
-previously excluded reads. See [the boundary tests](pileup_tests.blood)
-and [the independent column checks](../../tests/base.py).
+previously excluded reads.
 
-### Tracking active ends
-
-A read can occupy a slot until the next start exceeds its end. For
-sorted input the number of saved ends, including expired ones, is an
-upper bound on occupancy. If that number is below the limit, a new read
-will fit and we can defer removing expired ends.
-
-The [admission code](admit.blood) starts with room for the smaller of
-4,096 ends and the requested limit. When it reaches that threshold,
-it removes all expired ends in one pass. If more than half remain it
-can double the threshold up to the smaller of 65,536 and the limit.
-When it cannot grow and more than three quarters remain, it moves the
-active ends into a min-heap for the rest of the region. Keeping the
-heap on dense regions avoids scanning the same long-lived spans for
-every read. A heap may hold more entries than the nominal limit because
-the first read at a new position can bypass the limit.
-
-The [tests](admit_tests.blood) cover repeated compactions, equal starts
-and ends, a switch with 65,536 active reads and reset after a dense
-region. The [benchmark](../../bench/README.md#pileup-depth-limits)
-compares every admission against an eager `std.BinaryHeap` on the same
-sorted input.
+The [boundary tests](pileup_tests.blood) cover limits and ordering.
+The [admission tests](admit_tests.blood) check equal starts, equal ends
+and reuse after a dense region.
